@@ -1,0 +1,40 @@
+@startuml
+
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam classAttributeIconSize 0
+skinparam roundcorner 6
+
+autonumber
+skinparam sequenceMessageAlign center
+
+actor "Học viên" as L
+participant "Flutter Web\n(:5174)" as FE
+participant "Backend FastAPI\n(:8000)" as BE
+participant "AI Service\n(:8001)" as AI
+participant "Cloud LLM\n(Gemini / Groq)" as LLM
+database "PostgreSQL" as DB
+
+L -> FE : Nhập bài viết và bấm Chấm điểm
+FE -> BE : POST /api/v1/writing-diff/diff-review (JWT và văn bản)
+BE -> AI : Chuyển tiếp yêu cầu kèm X-Service-Token
+AI -> AI : sanitize_learner_input() và kiểm tra QuotaGuard
+alt Còn hạn mức Cloud LLM
+  AI -> LLM : Gọi Gemini Structured Output (chuẩn B2 / C1)
+  LLM --> AI : JSON {original_text, upgraded_text, diffs}
+else Chạm hạn mức 429 hoặc quá thời gian chờ
+  AI -> BE : Trả WritingDiffFallback quy tắc xác định
+end
+AI -> AI : scrub_sensitive_output() loại bỏ dữ liệu nhạy cảm
+AI --> BE : JSON Diffs kèm nhãn vietlish / grammar / word_choice
+BE --> FE : Kết quả phân tích 2 lớp và giải thích tiếng Việt
+FE --> L : Hiển thị So sánh trực tiếp hoặc Song song Gốc và B2/C1
+L -> FE : Bấm "Lưu vào Sổ lỗi sai" trên cụm từ lỗi
+FE -> BE : POST /api/v1/writing-diff/save-mistake
+BE -> DB : Tính SHA-256 question_hash và lưu mistake_notebook_entries
+DB --> BE : Xác nhận đã lưu (chống trùng lặp)
+BE --> FE : Trạng thái Đã lưu vào Sổ lỗi sai
+@enduml

@@ -4,11 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:lexilingo_app/core/di/core_di.dart';
+import 'package:lexilingo_app/core/di/service_locator.dart' show sl;
+import 'package:lexilingo_app/core/network/api_client.dart';
 import 'package:lexilingo_app/core/services/encrypted_local_cache_service.dart';
 import 'package:lexilingo_app/core/services/background_sync_queue_service.dart';
-import 'package:lexilingo_app/core/services/user_scope_service.dart';
 import 'package:lexilingo_app/core/utils/app_logger.dart';
 import 'package:lexilingo_app/core/utils/constants.dart';
+import 'package:lexilingo_app/features/lexi_chat/domain/entities/lexi_chat_mode.dart';
 import 'package:lexilingo_app/features/lexi_chat/domain/entities/lexi_message.dart';
 import 'package:lexilingo_app/features/lexi_chat/domain/entities/lexi_stream_event.dart';
 import 'package:lexilingo_app/features/lexi_chat/domain/entities/lexi_session.dart';
@@ -39,10 +41,55 @@ class LexiChatProvider extends ChangeNotifier {
   StreamSubscription<SyncQueueItem>? _syncQueueSub;
   bool _isDisposed = false;
 
-  LexiChatProvider({required this.repository, required AiApiClient aiClient})
-    : _aiClient = aiClient {
+  final Future<void> Function(String dataUri, double speed)? _ttsPlayHandler;
+  final Future<void> Function()? _ttsStopHandler;
+
+  LexiChatProvider({
+    required this.repository,
+    required AiApiClient aiClient,
+    Future<void> Function(String dataUri, double speed)? ttsPlayHandler,
+    Future<void> Function()? ttsStopHandler,
+  }) : _aiClient = aiClient,
+       _ttsPlayHandler = ttsPlayHandler,
+       _ttsStopHandler = ttsStopHandler {
     _loadSavedSessions();
     _syncQueueSub = _syncQueue.onItemProcessed.listen(_onQueueItemProcessed);
+    if (_ttsPlayHandler == null && _ttsStopHandler == null) {
+      _attachTtsPlayerListener();
+    }
+  }
+
+  void _attachTtsPlayerListener() {
+    try {
+      _ttsPlayerStateSub = _ttsPlayer.playerStateStream.listen(
+        (state) {
+          if (_isDisposed) return;
+          if (state.playing) {
+            _playerObservedPlaying = true;
+            return;
+          }
+          final finished =
+              state.processingState == ProcessingState.completed ||
+              (_playerObservedPlaying && !state.playing);
+          if (finished && (_isPlayingAudio || _playingMessageId != null)) {
+            _isPlayingAudio = false;
+            _playingMessageId = null;
+            _playerObservedPlaying = false;
+            notifyListeners();
+          }
+        },
+        onError: (_) {
+          if (!_isDisposed && (_isPlayingAudio || _playingMessageId != null)) {
+            _isPlayingAudio = false;
+            _playingMessageId = null;
+            _playerObservedPlaying = false;
+            notifyListeners();
+          }
+        },
+      );
+    } catch (_) {
+      // Safe fallback when AudioPlayer platform plugin is absent in VM tests.
+    }
   }
 
   Future<String> transcribeAudio(Uint8List bytes) async {
@@ -83,8 +130,16 @@ class LexiChatProvider extends ChangeNotifier {
   bool _ttsEnabled = true;
   bool _ttsExplicitlySet = false;
   double _ttsSpeed = 1.0;
+  String? _playingMessageId;
+  bool _isPlayingAudio = false;
+  bool _playerObservedPlaying = false;
+  int _playbackEpoch = 0;
+  StreamSubscription<PlayerState>? _ttsPlayerStateSub;
   String _learnerLevel = 'B1';
   String _nativeLanguage = 'vi';
+  String _selectedMode = LexiChatModes.smartAuto;
+  String? _resolvedMode;
+  String? _detectedIntent;
   Timer? _typingStageTimer;
   DateTime? _responseStateStartedAt;
   int _requestSequence = 0;
@@ -94,7 +149,8 @@ class LexiChatProvider extends ChangeNotifier {
   );
 
   // Audio player for Lexi's voice
-  final AudioPlayer _ttsPlayer = AudioPlayer();
+  AudioPlayer? _ttsPlayerInstance;
+  AudioPlayer get _ttsPlayer => _ttsPlayerInstance ??= AudioPlayer();
 
   // ── Getters ────────────────────────────────────────────────────────────────
   LexiSession? get session => _session;
@@ -112,6 +168,10 @@ class LexiChatProvider extends ChangeNotifier {
   bool get hasSession => _session != null;
   bool get ttsEnabled => _ttsEnabled;
   double get ttsSpeed => _ttsSpeed;
+  bool get isPlayingAudio => _isPlayingAudio;
+  String? get playingMessageId => _playingMessageId;
+  bool isPlayingMessage(String messageId) =>
+      _isPlayingAudio && _playingMessageId == messageId;
 
   String get ttsSpeedLabel {
     if (_ttsSpeed == 1.0) return '1.0x';
@@ -137,6 +197,30 @@ class LexiChatProvider extends ChangeNotifier {
 
   String get learnerLevel => _learnerLevel;
   String get nativeLanguage => _nativeLanguage;
+  String get selectedMode => _selectedMode;
+  String? get resolvedMode => _resolvedMode;
+  String? get detectedIntent => _detectedIntent;
+  String get activeDisplayMode => _resolvedMode ?? _selectedMode;
+
+  void setMode(String mode) {
+    if (!LexiChatModes.isValid(mode)) return;
+    if (_selectedMode == mode) return;
+    _selectedMode = mode;
+    _resolvedMode = mode == LexiChatModes.smartAuto ? null : mode;
+    _detectedIntent = null;
+    notifyListeners();
+  }
+
+  String _buildWelcomeGreeting() {
+    if (_nativeLanguage.toLowerCase() == 'vi') {
+      return "Chào bạn! Mình là Lexi — người bạn đồng hành thân thiện của bạn.\n\n"
+          "Bạn có thể trò chuyện tự nhiên bằng tiếng Việt hoặc tiếng Anh về cuộc sống, công việc, đồ án, "
+          "hoặc nhờ mình sửa ngữ pháp, dịch thuật, luyện nói hay nhập vai bất cứ lúc nào nhé!";
+    }
+    return "Hi there! I'm Lexi, your friendly companion.\n\n"
+        "You can chat naturally about your day, work, or projects, "
+        "or switch anytime to English tutoring, grammar coaching, translation, speaking practice, or roleplay!";
+  }
 
   @override
   void notifyListeners() {
@@ -165,17 +249,17 @@ class LexiChatProvider extends ChangeNotifier {
       _isLoadingMoreMessages = false;
       _hasMoreMessages = false;
       _nextMessageCursor = null;
+      _resolvedMode = _selectedMode == LexiChatModes.smartAuto
+          ? null
+          : _selectedMode;
+      _detectedIntent = null;
 
       // Add Lexi's greeting
       _messages.add(
         LexiMessage(
           id: 'greeting',
           role: 'assistant',
-          content:
-              "Squawk! Hey there, adventurer! I'm Lexi, your English buddy. "
-              "Let's go on a learning adventure together!\n\n"
-              "You can type or speak — I'll help you practice English. "
-              "What would you like to talk about?",
+          content: _buildWelcomeGreeting(),
           timestamp: DateTime.now(),
         ),
       );
@@ -290,11 +374,7 @@ class LexiChatProvider extends ChangeNotifier {
           LexiMessage(
             id: 'greeting',
             role: 'assistant',
-            content:
-                "Squawk! Hey there, adventurer! I'm Lexi, your English buddy. "
-                "Let's go on a learning adventure together!\n\n"
-                "You can type or speak — I'll help you practice English. "
-                "What would you like to talk about?",
+            content: _buildWelcomeGreeting(),
             timestamp: DateTime.now(),
           ),
         );
@@ -395,6 +475,107 @@ class LexiChatProvider extends ChangeNotifier {
   }
 
   // ── Send Message ───────────────────────────────────────────────────────────
+  bool _isDegradedAiReply(String content) {
+    final lower = content.trim().toLowerCase();
+    return lower.contains("i'm temporarily unable to reach") ||
+        lower.contains("i'm temporarily unavailable") ||
+        lower.contains('something went quiet') ||
+        lower.contains("i couldn't form a safe reply") ||
+        lower.contains('i lost my words');
+  }
+
+  Future<Map<String, dynamic>?> _fetchBackendFallbackPayload(
+    String userText, {
+    required String excludeId,
+  }) async {
+    if (!sl.isRegistered<ApiClient>()) return null;
+    try {
+      final history = _messages
+          .where((m) => m.id != excludeId && m.id != 'greeting' && m.content.trim().isNotEmpty)
+          .take(8)
+          .map((m) => {'role': m.role, 'content': m.content})
+          .toList();
+      final fbData = await sl<ApiClient>().post(
+        '/lexi-fallback/chat',
+        body: {
+          'message': userText.trim(),
+          'learner_level': _learnerLevel,
+          'native_language': _nativeLanguage,
+          'history': history,
+          'mode': _selectedMode,
+          if (_resolvedMode != null) 'previous_mode': _resolvedMode,
+        },
+      );
+      final content = (fbData['content'] as String? ?? '').trim();
+      if (content.isEmpty) return null;
+      return fbData;
+    } catch (e) {
+      logWarn(_tag, 'Backend lexi-fallback failed: $e');
+      return null;
+    }
+  }
+
+  Future<LexiMessage> _dispatchSendMessage({
+    required String userId,
+    required String sessionId,
+    required String message,
+    String inputType = 'text',
+    String? audioBase64,
+    String? idempotencyKey,
+  }) {
+    if (repository is LexiModeAwareRepository) {
+      return (repository as LexiModeAwareRepository).sendMessageInMode(
+        userId: userId,
+        sessionId: sessionId,
+        message: message,
+        inputType: inputType,
+        audioBase64: audioBase64,
+        enableTts: _ttsEnabled,
+        learnerLevel: _learnerLevel,
+        nativeLanguage: _nativeLanguage,
+        idempotencyKey: idempotencyKey,
+        mode: _selectedMode,
+      );
+    }
+    return repository.sendMessage(
+      userId: userId,
+      sessionId: sessionId,
+      message: message,
+      inputType: inputType,
+      audioBase64: audioBase64,
+      enableTts: _ttsEnabled,
+      learnerLevel: _learnerLevel,
+      nativeLanguage: _nativeLanguage,
+      idempotencyKey: idempotencyKey,
+    );
+  }
+
+  Stream<LexiStreamEvent> _dispatchSendMessageStream({
+    required String userId,
+    required String sessionId,
+    required String message,
+  }) {
+    if (repository is LexiModeAwareRepository) {
+      return (repository as LexiModeAwareRepository).sendMessageStreamInMode(
+        userId: userId,
+        sessionId: sessionId,
+        message: message,
+        enableTts: _ttsEnabled,
+        learnerLevel: _learnerLevel,
+        nativeLanguage: _nativeLanguage,
+        mode: _selectedMode,
+      );
+    }
+    return repository.sendMessageStream(
+      userId: userId,
+      sessionId: sessionId,
+      message: message,
+      enableTts: _ttsEnabled,
+      learnerLevel: _learnerLevel,
+      nativeLanguage: _nativeLanguage,
+    );
+  }
+
   Future<void> sendMessage(String text, {String? userId}) async {
     if (text.trim().isEmpty || _isSending) return;
 
@@ -421,15 +602,19 @@ class LexiChatProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await repository.sendMessage(
+      final response = await _dispatchSendMessage(
         userId: uid,
         sessionId: sessionId,
         message: text.trim(),
-        enableTts: _ttsEnabled,
-        learnerLevel: _learnerLevel,
-        nativeLanguage: _nativeLanguage,
         idempotencyKey: requestId,
       );
+
+      if (response.resolvedMode != null) {
+        _resolvedMode = response.resolvedMode;
+      } else if (_selectedMode != LexiChatModes.smartAuto) {
+        _resolvedMode = _selectedMode;
+      }
+      _detectedIntent = response.detectedIntent;
 
       final idx = _messages.indexWhere((m) => m.id == requestId);
       if (idx != -1) {
@@ -443,7 +628,29 @@ class LexiChatProvider extends ChangeNotifier {
         );
       }
 
-      _messages.add(response);
+      var finalResponse = response;
+      if (_isDegradedAiReply(finalResponse.content)) {
+        final fbData = await _fetchBackendFallbackPayload(
+          text,
+          excludeId: requestId,
+        );
+        final fallbackText = (fbData?['content'] as String? ?? '').trim();
+        if (fallbackText.isNotEmpty) {
+          final fbResolved = fbData?['resolved_mode']?.toString();
+          final fbIntent = fbData?['detected_intent']?.toString();
+          if (fbResolved != null) _resolvedMode = fbResolved;
+          if (fbIntent != null) _detectedIntent = fbIntent;
+          finalResponse = finalResponse.copyWith(
+            content: fallbackText,
+            syncStatus: 'synced',
+            mode: fbData?['mode']?.toString() ?? _selectedMode,
+            resolvedMode: fbResolved ?? finalResponse.resolvedMode,
+            detectedIntent: fbIntent ?? finalResponse.detectedIntent,
+          );
+        }
+      }
+
+      _messages.add(finalResponse);
       await _cacheCurrentMessages();
       _touchSession(sessionId, messageDelta: 2);
       await _endLexiResponseState();
@@ -452,26 +659,72 @@ class LexiChatProvider extends ChangeNotifier {
 
       // Auto-play TTS if available
       if (_ttsEnabled && response.hasAudio) {
-        await _playTtsAudio(response.audioBase64!);
+        await _playTtsAudio(
+          response.audioBase64!,
+          messageId: finalResponse.id,
+        );
       }
     } catch (e) {
-      await _endLexiResponseState();
-      _isSending = false;
       if (_isUnauthorizedError(e)) {
-        _error = 'Your login session expired. Please sign in again.';
+        await _endLexiResponseState();
+        _isSending = false;
+        _error = 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
         logError(_tag, _error!);
         notifyListeners();
         return;
       }
-      _error = 'You are offline. Message queued for sync.';
-      logError(_tag, _error!);
 
-      await _enqueuePendingLexiMessage(
-        userId: uid,
-        sessionId: sessionId,
-        message: text.trim(),
-        idempotencyKey: requestId,
-      );
+      // Fallback to Backend Service (/lexi-fallback/chat) when AI service (:8001) is unavailable
+      if (sl.isRegistered<ApiClient>()) {
+        try {
+          final fbData = await _fetchBackendFallbackPayload(
+            text,
+            excludeId: requestId,
+          );
+          final content = (fbData?['content'] as String? ?? '').trim();
+          if (content.isNotEmpty) {
+            final fbResolved = fbData?['resolved_mode']?.toString();
+            final fbIntent = fbData?['detected_intent']?.toString();
+            if (fbResolved != null) _resolvedMode = fbResolved;
+            if (fbIntent != null) _detectedIntent = fbIntent;
+            final idx = _messages.indexWhere((m) => m.id == requestId);
+            if (idx != -1) {
+              _messages[idx] = _messages[idx].copyWith(syncStatus: 'synced');
+            }
+            _messages.add(
+              LexiMessage(
+                id: fbData?['message_id'] as String? ??
+                    'lexi_fb_${DateTime.now().millisecondsSinceEpoch}',
+                role: 'assistant',
+                content: content,
+                timestamp: DateTime.now(),
+                syncStatus: 'synced',
+                mode: fbData?['mode']?.toString() ?? _selectedMode,
+                resolvedMode: fbResolved,
+                detectedIntent: fbIntent,
+              ),
+            );
+            await _cacheCurrentMessages();
+            _touchSession(sessionId, messageDelta: 2);
+            await _endLexiResponseState();
+            _isSending = false;
+            _error = null;
+            notifyListeners();
+            return;
+          }
+        } catch (fbErr) {
+          logWarn(_tag, 'Backend lexi-fallback failed: $fbErr');
+        }
+      }
+
+      await _endLexiResponseState();
+      _isSending = false;
+      final idx = _messages.indexWhere((m) => m.id == requestId);
+      if (idx != -1) {
+        _messages[idx] = _messages[idx].copyWith(syncStatus: 'failed');
+      }
+      _error = 'Không thể kết nối Trợ lý AI. Vui lòng thử lại.';
+      logError(_tag, '$e');
       await _cacheCurrentMessages();
       notifyListeners();
     }
@@ -531,32 +784,7 @@ class LexiChatProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _enqueuePendingLexiMessage({
-    required String userId,
-    required String sessionId,
-    required String message,
-    required String idempotencyKey,
-  }) async {
-    final userScope = await UserScopeService.getScopeOrDefault();
-    if (userScope == 'anonymous') {
-      return;
-    }
 
-    await _syncQueue.enqueue(
-      userScope: userScope,
-      queueType: 'lexi.chat.send.v1',
-      idempotencyKey: idempotencyKey,
-      payload: {
-        'user_id': userId,
-        'session_id': sessionId,
-        'message': message,
-        'input_type': 'text',
-        'enable_tts': _ttsEnabled,
-        'learner_level': _learnerLevel,
-        'native_language': _nativeLanguage,
-      },
-    );
-  }
 
   String _buildRequestId(String userId, String sessionId) {
     final timestamp = DateTime.now().microsecondsSinceEpoch;
@@ -633,13 +861,10 @@ class LexiChatProvider extends ChangeNotifier {
     var receivedDone = false;
 
     try {
-      await for (final event in repository.sendMessageStream(
+      await for (final event in _dispatchSendMessageStream(
         userId: uid,
         sessionId: sessionId,
         message: text.trim(),
-        enableTts: _ttsEnabled,
-        learnerLevel: _learnerLevel,
-        nativeLanguage: _nativeLanguage,
       )) {
         switch (event) {
           case LexiStreamThinking():
@@ -668,19 +893,46 @@ class LexiChatProvider extends ChangeNotifier {
             :final nativeHint,
             :final scores,
             :final audioBase64,
+            :final mode,
+            :final resolvedMode,
+            :final detectedIntent,
           ):
             receivedDone = true;
+            var msgMode = mode ?? _selectedMode;
+            var msgResolved = resolvedMode ??
+                (_selectedMode == LexiChatModes.smartAuto ? null : _selectedMode);
+            var msgIntent = detectedIntent;
+            if (msgResolved != null) {
+              _resolvedMode = msgResolved;
+            }
+            _detectedIntent = msgIntent;
+
             final idx = _messages.indexWhere((m) => m.id == placeholderId);
             if (idx != -1) {
               final accumulated = _messages[idx].content.trim();
               final serverText = fullText?.trim() ?? '';
               // Prefer server-sanitized text (strips <think> blocks, properly formatted).
               // Fall back to raw accumulated chunks only when server text is absent.
-              final finalContent = serverText.isNotEmpty
+              var finalContent = serverText.isNotEmpty
                   ? serverText
                   : (accumulated.isNotEmpty
                         ? accumulated
-                        : 'Squawk! Something went quiet. Can you ask that again?');
+                        : 'Something went quiet for a second. Could you say that again?');
+              if (_isDegradedAiReply(finalContent)) {
+                final fbData = await _fetchBackendFallbackPayload(
+                  text,
+                  excludeId: requestId,
+                );
+                final fallbackText = (fbData?['content'] as String? ?? '').trim();
+                if (fallbackText.isNotEmpty) {
+                  finalContent = fallbackText;
+                  msgMode = fbData?['mode']?.toString() ?? msgMode;
+                  msgResolved = fbData?['resolved_mode']?.toString() ?? msgResolved;
+                  msgIntent = fbData?['detected_intent']?.toString() ?? msgIntent;
+                  if (msgResolved != null) _resolvedMode = msgResolved;
+                  _detectedIntent = msgIntent;
+                }
+              }
               _messages[idx] = LexiMessage(
                 id: messageId.isNotEmpty ? messageId : placeholderId,
                 role: 'assistant',
@@ -693,6 +945,9 @@ class LexiChatProvider extends ChangeNotifier {
                 suggestedCourses: suggestedCourses,
                 nativeHint: nativeHint,
                 scores: scores,
+                mode: msgMode,
+                resolvedMode: msgResolved,
+                detectedIntent: msgIntent,
                 syncStatus: 'synced',
               );
             }
@@ -716,7 +971,10 @@ class LexiChatProvider extends ChangeNotifier {
             notifyListeners();
 
             if (_ttsEnabled && audioBase64 != null && audioBase64.isNotEmpty) {
-              await _playTtsAudio(audioBase64);
+              await _playTtsAudio(
+                audioBase64,
+                messageId: messageId.isNotEmpty ? messageId : placeholderId,
+              );
             }
           // storyContext is returned by the server for context continuity; no local storage needed.
           case LexiStreamError(:final error):
@@ -842,16 +1100,17 @@ class LexiChatProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await repository.sendMessage(
+      final response = await _dispatchSendMessage(
         userId: uid,
         sessionId: sessionId,
         message: 'voice_input',
         inputType: 'voice',
         audioBase64: audioBase64,
-        enableTts: _ttsEnabled,
-        learnerLevel: _learnerLevel,
-        nativeLanguage: _nativeLanguage,
       );
+      if (response.resolvedMode != null) {
+        _resolvedMode = response.resolvedMode;
+      }
+      _detectedIntent = response.detectedIntent;
 
       _messages.add(response);
       await _cacheCurrentMessages();
@@ -910,8 +1169,29 @@ class LexiChatProvider extends ChangeNotifier {
   }
 
   // ── TTS Playback ──────────────────────────────────────────────────────────
-  Future<void> _playTtsAudio(String base64Audio) async {
+  Future<void> _stopPlaybackBackend() async {
+    if (_ttsStopHandler != null) {
+      await _ttsStopHandler();
+      return;
+    }
+    if (_ttsPlayerInstance != null) {
+      await _ttsPlayerInstance!.stop();
+    }
+  }
+
+  Future<void> _playTtsAudio(String base64Audio, {String? messageId}) async {
+    final epoch = ++_playbackEpoch;
+    _playerObservedPlaying = false;
+    _playingMessageId = messageId;
+    _isPlayingAudio = true;
+    notifyListeners();
+
     try {
+      try {
+        await _stopPlaybackBackend();
+      } catch (_) {}
+      if (_isDisposed || epoch != _playbackEpoch) return;
+
       final bytes = base64Decode(base64Audio);
       final isWav = bytes.length >= 4 &&
           bytes[0] == 0x52 &&
@@ -922,19 +1202,55 @@ class LexiChatProvider extends ChangeNotifier {
         bytes,
         mimeType: isWav ? 'audio/wav' : 'audio/mpeg',
       );
+      if (_ttsPlayHandler != null) {
+        await _ttsPlayHandler(uri.toString(), _ttsSpeed);
+        return;
+      }
       await _ttsPlayer.setUrl(uri.toString());
+      if (_isDisposed || epoch != _playbackEpoch) return;
       await _ttsPlayer.setSpeed(_ttsSpeed);
+      if (_isDisposed || epoch != _playbackEpoch) return;
       await _ttsPlayer.play();
     } catch (e) {
       logWarn(_tag, 'TTS playback failed: $e');
+      if (!_isDisposed && epoch == _playbackEpoch) {
+        _isPlayingAudio = false;
+        _playingMessageId = null;
+        _playerObservedPlaying = false;
+        notifyListeners();
+      }
     }
   }
 
-  /// Replay audio of a specific message.
-  Future<void> replayAudio(LexiMessage message) async {
-    if (message.hasAudio) {
-      await _playTtsAudio(message.audioBase64!);
+  /// Stop any currently playing Lexi audio immediately.
+  Future<void> stopAudio() async {
+    _playbackEpoch += 1;
+    _playerObservedPlaying = false;
+    final hadPlayback = _isPlayingAudio || _playingMessageId != null;
+    _isPlayingAudio = false;
+    _playingMessageId = null;
+    if (hadPlayback) {
+      notifyListeners();
     }
+    try {
+      await _stopPlaybackBackend();
+    } catch (_) {}
+  }
+
+  /// Play audio of [message], or stop immediately if it is already playing.
+  Future<void> togglePlayAudio(LexiMessage message) async {
+    if (isPlayingMessage(message.id)) {
+      await stopAudio();
+      return;
+    }
+    if (message.hasAudio) {
+      await _playTtsAudio(message.audioBase64!, messageId: message.id);
+    }
+  }
+
+  /// Replay or stop audio of a specific message.
+  Future<void> replayAudio(LexiMessage message) async {
+    await togglePlayAudio(message);
   }
 
   Future<void> _onQueueItemProcessed(SyncQueueItem item) async {
@@ -959,7 +1275,13 @@ class LexiChatProvider extends ChangeNotifier {
     _ttsExplicitlySet = true;
     _ttsEnabled = !_ttsEnabled;
     if (!_ttsEnabled) {
-      _ttsPlayer.stop();
+      _playbackEpoch += 1;
+      _playerObservedPlaying = false;
+      _isPlayingAudio = false;
+      _playingMessageId = null;
+      try {
+        unawaited(_stopPlaybackBackend().catchError((_) {}));
+      } catch (_) {}
     }
     notifyListeners();
   }
@@ -972,7 +1294,13 @@ class LexiChatProvider extends ChangeNotifier {
     if (_ttsExplicitlySet || _ttsEnabled == soundEnabled) return;
     _ttsEnabled = soundEnabled;
     if (!_ttsEnabled) {
-      _ttsPlayer.stop();
+      _playbackEpoch += 1;
+      _playerObservedPlaying = false;
+      _isPlayingAudio = false;
+      _playingMessageId = null;
+      try {
+        unawaited(_stopPlaybackBackend().catchError((_) {}));
+      } catch (_) {}
     }
     notifyListeners();
   }
@@ -987,7 +1315,11 @@ class LexiChatProvider extends ChangeNotifier {
     } else {
       _ttsSpeed = 1.0;
     }
-    await _ttsPlayer.setSpeed(_ttsSpeed);
+    try {
+      if (_ttsPlayHandler == null) {
+        await _ttsPlayer.setSpeed(_ttsSpeed);
+      }
+    } catch (_) {}
     notifyListeners();
   }
 
@@ -1011,9 +1343,16 @@ class LexiChatProvider extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    _playbackEpoch += 1;
+    _playerObservedPlaying = false;
     _syncQueueSub?.cancel();
     _typingStageTimer?.cancel();
-    _ttsPlayer.dispose();
+    _ttsPlayerStateSub?.cancel();
+    if (_ttsPlayerInstance != null) {
+      try {
+        unawaited(_ttsPlayerInstance!.dispose().catchError((_) {}));
+      } catch (_) {}
+    }
     super.dispose();
   }
 
@@ -1187,6 +1526,9 @@ class LexiChatProvider extends ChangeNotifier {
               'scores': m.scores,
               'sync_status': m.syncStatus,
               'client_request_id': m.clientRequestId,
+              'mode': m.mode,
+              'resolved_mode': m.resolvedMode,
+              'detected_intent': m.detectedIntent,
               'corrections': m.corrections
                   .map(
                     (c) => {
@@ -1278,6 +1620,9 @@ class _CachedChatPage {
             : null,
         syncStatus: m['sync_status']?.toString() ?? 'synced',
         clientRequestId: m['client_request_id']?.toString(),
+        mode: m['mode']?.toString(),
+        resolvedMode: m['resolved_mode']?.toString(),
+        detectedIntent: m['detected_intent']?.toString(),
       );
     }).toList();
 

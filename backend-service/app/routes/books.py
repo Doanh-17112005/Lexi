@@ -9,9 +9,13 @@ Curated recommendations are served from hardcoded data (no API cost).
 Phase 5: Book Reading Feature.
 """
 
+import asyncio
+import base64
 import hashlib
 import logging
 import re
+import struct
+import zlib
 from typing import Optional
 from urllib.parse import quote
 
@@ -21,7 +25,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.safe_http import safe_get
+from app.core.redis import RedisClient
+from app.core.safe_http import safe_get, validate_public_url
+from app.data.curated_book_excerpts import extract_gutenberg_book_id, get_curated_book_text
 from app.services.api_cache_service import (
     APICacheService,
     QuotaExhaustedError,
@@ -597,9 +603,10 @@ def _normalize_open_library_book(work: dict) -> dict:
 async def _fetch_books(q: str, page: int, topic: Optional[str] = None) -> dict:
     """Fetch books from Gutendex and Open Library, merge, deduplicate."""
     books: list[dict] = []
+    timeout = httpx.Timeout(4.0, connect=2.5)
 
-    async with httpx.AsyncClient(timeout=12.0) as client:
-        # Gutendex — supports both ?search= and ?topic= natively
+    async def _fetch_gutendex(client: httpx.AsyncClient) -> list[dict]:
+        items: list[dict] = []
         try:
             gutendex_params: dict = {"mime_type": "text%2F", "page": page, "languages": "en"}
             if q:
@@ -610,11 +617,15 @@ async def _fetch_books(q: str, page: int, topic: Optional[str] = None) -> dict:
             if resp.status_code == 200:
                 for book in resp.json().get("results", []):
                     if "en" in book.get("languages", []):
-                        books.append(_normalize_gutendex_book(book))
+                        items.append(_normalize_gutendex_book(book))
         except Exception as e:
             logger.warning("Gutendex error: %s", e)
+        return items
 
-        # Open Library
+    async def _fetch_open_library(client: httpx.AsyncClient) -> list[dict]:
+        if not (q and q.strip()):
+            return []
+        items: list[dict] = []
         try:
             resp = await client.get(
                 f"{OPEN_LIBRARY_BASE}/search.json",
@@ -622,9 +633,18 @@ async def _fetch_books(q: str, page: int, topic: Optional[str] = None) -> dict:
             )
             if resp.status_code == 200:
                 for work in resp.json().get("docs", []):
-                    books.append(_normalize_open_library_book(work))
+                    items.append(_normalize_open_library_book(work))
         except Exception as e:
             logger.warning("Open Library error: %s", e)
+        return items
+
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        gutendex_items, ol_items = await asyncio.gather(
+            _fetch_gutendex(client),
+            _fetch_open_library(client),
+        )
+        books.extend(gutendex_items)
+        books.extend(ol_items)
 
     # Deduplicate by normalized title
     seen: set = set()
@@ -643,10 +663,52 @@ async def _fetch_books(q: str, page: int, topic: Optional[str] = None) -> dict:
 ALLOWED_PROXY_DOMAINS = {
     "www.gutenberg.org",
     "gutenberg.org",
+    "gutenberg.pglaf.org",
     "gutendex.com",
     "openlibrary.org",
     "covers.openlibrary.org",
 }
+
+
+def _mirror_candidates(url: str) -> list[str]:
+    """Return ordered URL candidates, falling back to official PGLAF Gutenberg mirror."""
+    candidates = [url]
+    for prefix in ("https://www.gutenberg.org/", "https://gutenberg.org/"):
+        if url.startswith(prefix):
+            candidates.append("https://gutenberg.pglaf.org/" + url[len(prefix):])
+            break
+    return candidates
+
+
+async def _safe_get_with_mirror(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    headers: dict[str, str],
+) -> httpx.Response:
+    """Fetch URL via safe_get with bounded retry on official Gutenberg mirror."""
+    last_resp: httpx.Response | None = None
+    last_exc: Exception | None = None
+    for candidate in _mirror_candidates(url):
+        try:
+            resp = await safe_get(
+                client,
+                candidate,
+                allowed_hosts=ALLOWED_PROXY_DOMAINS,
+                headers=headers,
+            )
+            if resp.status_code == 200:
+                return resp
+            last_resp = resp
+            if resp.status_code not in {429, 500, 502, 503, 504}:
+                return resp
+        except httpx.RequestError as exc:
+            last_exc = exc
+            continue
+    if last_resp is not None:
+        return last_resp
+    assert last_exc is not None
+    raise last_exc
 
 def _proxy_book_urls(book: dict, request: Request) -> dict:
     """Rewrite book cover_url and download_url to go through backend proxy to avoid CORS."""
@@ -669,89 +731,257 @@ def _proxy_book_urls(book: dict, request: Request) -> dict:
     return proxied
 
 
+_CEFR_COVER_COLORS: dict[str, tuple[tuple[int, int, int], tuple[int, int, int]]] = {
+    "A1": ((38, 132, 102), (22, 86, 66)),
+    "A2": ((45, 145, 118), (28, 96, 80)),
+    "B1": ((212, 138, 28), (156, 94, 16)),
+    "B2": ((218, 108, 36), (160, 72, 22)),
+    "C1": ((204, 72, 54), (144, 44, 34)),
+    "C2": ((118, 66, 176), (76, 38, 122)),
+}
+_COVER_PNG_CACHE: dict[str, bytes] = {}
+
+
+def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
+    chunk = chunk_type + data
+    return struct.pack("!I", len(data)) + chunk + struct.pack("!I", zlib.crc32(chunk) & 0xFFFFFFFF)
+
+
+def _render_fallback_book_cover_png(book_id: Optional[str], book_meta: Optional[dict] = None) -> bytes:
+    """Render a valid crisp PNG book cover (no Pillow dependency) when external cover hosts fail."""
+    cache_key = book_id or "default"
+    if cache_key in _COVER_PNG_CACHE:
+        return _COVER_PNG_CACHE[cache_key]
+
+    cefr = str((book_meta or {}).get("cefr_level") or "A1").upper()
+    primary, spine = _CEFR_COVER_COLORS.get(cefr, _CEFR_COVER_COLORS["A1"])
+    width, height = 160, 240
+    raw = bytearray()
+
+    for y in range(height):
+        raw.append(0)  # filter type 0
+        # Slight vertical shading
+        t = y / max(1, height - 1)
+        bg_r = int(primary[0] * (1.0 - 0.14 * t))
+        bg_g = int(primary[1] * (1.0 - 0.14 * t))
+        bg_b = int(primary[2] * (1.0 - 0.14 * t))
+        for x in range(width):
+            if x < 16:
+                r, g, b = spine
+            elif x == 16 or x == 17:
+                r, g, b = (242, 224, 178)
+            elif (14 <= y <= 16 or height - 17 <= y <= height - 15) and 28 <= x <= width - 14:
+                r, g, b = (242, 224, 178)
+            elif (28 <= x <= 30 or width - 16 <= x <= width - 14) and 14 <= y <= height - 15:
+                r, g, b = (242, 224, 178)
+            elif 48 <= y <= 122 and 36 <= x <= width - 22:
+                # Warm parchment title plaque
+                if 51 <= y <= 119 and 39 <= x <= width - 25:
+                    if y in (68, 70, 88, 90) and 48 <= x <= width - 34:
+                        r, g, b = spine
+                    else:
+                        r, g, b = (250, 246, 236)
+                else:
+                    r, g, b = (212, 186, 128)
+            elif 154 <= y <= 162 and 52 <= x <= width - 38:
+                r, g, b = (242, 224, 178)
+            else:
+                r, g, b = (bg_r, bg_g, bg_b)
+            raw.extend((r, g, b))
+
+    ihdr = struct.pack("!IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    idat = zlib.compress(bytes(raw), level=6)
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"IDAT", idat)
+        + _png_chunk(b"IEND", b"")
+    )
+    _COVER_PNG_CACHE[cache_key] = png_bytes
+    return png_bytes
+
+
+def _find_curated_book_by_id(book_id: Optional[str]) -> Optional[dict]:
+    if not book_id:
+        return None
+    for b in CURATED_BOOKS:
+        if b.get("id") == book_id:
+            return b
+    return None
+
+
 @router.get("/proxy/image", summary="Proxy book cover images to bypass CORS")
 async def proxy_image(url: str = Query(..., description="The image URL to proxy")):
     """
     Proxy book cover images from Gutenberg or Open Library to bypass browser CORS.
+    Falls back to a clean generated PNG cover when upstream Gutenberg hosts return 503/timeout.
     """
-    async with httpx.AsyncClient(timeout=10.0) as client:
+    validate_public_url(url, allowed_hosts=ALLOWED_PROXY_DOMAINS)
+    use_redis = getattr(settings, "APP_ENV", "") != "testing"
+    url_hash = hashlib.sha1(url.encode("utf-8")).hexdigest()
+    redis_key = f"books:proxy_img:v1:{url_hash}"
+
+    if use_redis:
         try:
-            resp = await safe_get(
-                client,
-                url,
-                allowed_hosts=ALLOWED_PROXY_DOMAINS,
-                headers={"User-Agent": "LexiLingo/1.0 (English learning app; cover-proxy)"},
+            redis = await RedisClient.get_instance()
+            if redis is not None:
+                cached = await redis.get(redis_key)
+                if cached:
+                    payload = cached.decode("utf-8") if isinstance(cached, bytes) else cached
+                    media_type, b64_data = payload.split("|", 1)
+                    return Response(
+                        content=base64.b64decode(b64_data),
+                        media_type=media_type,
+                        headers={"Cache-Control": "public, max-age=86400"},
+                    )
+        except Exception:
+            pass
+
+    book_id = extract_gutenberg_book_id(url)
+    book_meta = _find_curated_book_by_id(book_id)
+
+    async def _serve_fallback_cover() -> Response:
+        png_bytes = _render_fallback_book_cover_png(book_id, book_meta)
+        if use_redis:
+            try:
+                redis = await RedisClient.get_instance()
+                if redis is not None:
+                    encoded = f"image/png|{base64.b64encode(png_bytes).decode('ascii')}"
+                    await redis.set(redis_key, encoded, ex=1800)
+            except Exception:
+                pass
+        return Response(
+            content=png_bytes,
+            media_type="image/png",
+            headers={
+                "Cache-Control": "public, max-age=3600",
+                "X-Cover-Source": "generated_fallback",
+            },
+        )
+
+    async with httpx.AsyncClient(timeout=httpx.Timeout(4.0, connect=2.5)) as client:
+        try:
+            resp = await asyncio.wait_for(
+                _safe_get_with_mirror(
+                    client,
+                    url,
+                    headers={"User-Agent": "LexiLingo/1.0 (English learning app; cover-proxy)"},
+                ),
+                timeout=5.5,
             )
-            if resp.status_code != 200:
-                raise HTTPException(
-                    status_code=resp.status_code,
-                    detail=f"Failed to fetch image: HTTP {resp.status_code}"
-                )
+            if resp.status_code != 200 or not resp.content:
+                logger.warning("Book cover upstream HTTP %s for %s; serving fallback PNG", resp.status_code, url)
+                return await _serve_fallback_cover()
+            media_type = resp.headers.get("content-type", "image/jpeg")
+            if use_redis:
+                try:
+                    redis = await RedisClient.get_instance()
+                    if redis is not None:
+                        encoded = f"{media_type}|{base64.b64encode(resp.content).decode('ascii')}"
+                        await redis.set(redis_key, encoded, ex=86400)
+                except Exception:
+                    pass
             return Response(
                 content=resp.content,
-                media_type=resp.headers.get("content-type", "image/jpeg"),
-                headers={
-                    "Cache-Control": "public, max-age=86400",  # Cache for 24h
-                }
+                media_type=media_type,
+                headers={"Cache-Control": "public, max-age=86400"},
             )
         except HTTPException:
             raise
-        except httpx.RequestError as e:
-            logger.error("HTTP request error proxying image %s: %s", url, e)
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Failed to reach image source: {str(e)}"
-            )
+        except (httpx.RequestError, asyncio.TimeoutError, TimeoutError) as e:
+            logger.warning("HTTP request error proxying image %s: %s; serving fallback PNG", url, e)
+            return await _serve_fallback_cover()
         except Exception as e:
             logger.error("Unexpected error proxying image %s: %s", url, e)
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Internal proxy error."
-            )
+            return await _serve_fallback_cover()
 
 
 @router.get("/proxy/text", summary="Proxy book plain-text content to bypass CORS")
 async def proxy_text(url: str = Query(..., description="The text URL to proxy")):
     """
     Proxy book plain-text content from Gutenberg to bypass browser CORS.
+    Falls back to bundled public-domain chapters when upstream Gutenberg hosts return 503/timeout.
     """
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    validate_public_url(url, allowed_hosts=ALLOWED_PROXY_DOMAINS)
+    use_redis = getattr(settings, "APP_ENV", "") != "testing"
+    url_hash = hashlib.sha1(url.encode("utf-8")).hexdigest()
+    redis_key = f"books:proxy_txt:v1:{url_hash}"
+
+    if use_redis:
         try:
-            resp = await safe_get(
-                client,
-                url,
-                allowed_hosts=ALLOWED_PROXY_DOMAINS,
-                headers={"User-Agent": "LexiLingo/1.0 (English learning app; text-proxy)"},
+            redis = await RedisClient.get_instance()
+            if redis is not None:
+                cached = await redis.get(redis_key)
+                if cached:
+                    text_bytes = cached.encode("utf-8") if isinstance(cached, str) else cached
+                    return Response(
+                        content=text_bytes,
+                        media_type="text/plain; charset=utf-8",
+                        headers={"Cache-Control": "public, max-age=86400"},
+                    )
+        except Exception:
+            pass
+
+    book_id = extract_gutenberg_book_id(url)
+    book_meta = _find_curated_book_by_id(book_id)
+
+    async def _serve_fallback_text() -> Response:
+        fallback_txt = get_curated_book_text(book_id, book_meta)
+        txt_bytes = fallback_txt.encode("utf-8")
+        if use_redis:
+            try:
+                redis = await RedisClient.get_instance()
+                if redis is not None:
+                    await redis.set(redis_key, fallback_txt, ex=1800)
+            except Exception:
+                pass
+        return Response(
+            content=txt_bytes,
+            media_type="text/plain; charset=utf-8",
+            headers={
+                "Cache-Control": "public, max-age=3600",
+                "X-Book-Source": "bundled_public_domain_fallback",
+            },
+        )
+
+    async with httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=2.5)) as client:
+        try:
+            resp = await asyncio.wait_for(
+                _safe_get_with_mirror(
+                    client,
+                    url,
+                    headers={"User-Agent": "LexiLingo/1.0 (English learning app; text-proxy)"},
+                ),
+                timeout=6.5,
             )
-            if resp.status_code != 200:
-                raise HTTPException(
-                    status_code=resp.status_code,
-                    detail=f"Failed to fetch text: HTTP {resp.status_code}"
-                )
-            
+            if resp.status_code != 200 or not resp.content:
+                logger.warning("Book text upstream HTTP %s for %s; serving bundled text", resp.status_code, url)
+                return await _serve_fallback_text()
             content_type = resp.headers.get("content-type", "text/plain; charset=utf-8")
-            
+            if use_redis:
+                try:
+                    redis = await RedisClient.get_instance()
+                    if redis is not None and len(resp.content) <= 2_500_000:
+                        await redis.set(
+                            redis_key,
+                            resp.content.decode("utf-8", errors="replace"),
+                            ex=86400,
+                        )
+                except Exception:
+                    pass
             return Response(
                 content=resp.content,
                 media_type=content_type,
-                headers={
-                    "Cache-Control": "public, max-age=86400",  # Cache for 24h
-                }
+                headers={"Cache-Control": "public, max-age=86400"},
             )
         except HTTPException:
             raise
-        except httpx.RequestError as e:
-            logger.error("HTTP request error proxying text %s: %s", url, e)
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Failed to reach text source: {str(e)}"
-            )
+        except (httpx.RequestError, asyncio.TimeoutError, TimeoutError) as e:
+            logger.warning("HTTP request error proxying text %s: %s; serving bundled text", url, e)
+            return await _serve_fallback_text()
         except Exception as e:
             logger.error("Unexpected error proxying text %s: %s", url, e)
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Internal proxy error."
-            )
+            return await _serve_fallback_text()
 
 
 # ── Endpoints ────────────────────────────────────────────────────
@@ -804,11 +1034,47 @@ async def search_books(
     cache_key = f"books:search:{q.lower().strip()}:t:{topic or 'all'}:p:{page}"
     cache_service = APICacheService(db)
 
+    def _curated_search_fallback() -> dict:
+        q_lower = q.strip().lower()
+        fallback = [
+            b for b in CURATED_BOOKS
+            if (not level or b.get("cefr_level") == level.upper())
+            and (
+                not q_lower
+                or q_lower in b.get("title", "").lower()
+                or q_lower in b.get("author", "").lower()
+                or q_lower in b.get("description", "").lower()
+            )
+        ]
+        # If query is too specific and nothing matched, return all curated for the level
+        if not fallback:
+            fallback = [
+                b for b in CURATED_BOOKS
+                if not level or b.get("cefr_level") == level.upper()
+            ]
+        return {
+            "books": [
+                _proxy_book_urls({**b, "cefr_info": CEFR_LEVELS.get(b["cefr_level"], {})}, request)
+                for b in fallback
+            ],
+            "total": len(fallback),
+            "page": 1,
+            "query": q,
+            "source": "curated_fallback",
+            "is_stale": False,
+        }
+
+    async def _fetch_nonempty_search() -> dict:
+        data = await _fetch_books(q=q, page=page, topic=topic)
+        if not data.get("books"):
+            raise RuntimeError("External book providers returned no search results")
+        return data
+
     try:
         result = await cache_service.get_or_fetch(
             cache_key=cache_key,
             api_name="gutendex",
-            fetch_fn=lambda: _fetch_books(q=q, page=page, topic=topic),
+            fetch_fn=_fetch_nonempty_search,
             priority=Priority.MEDIUM,
             redis_ttl=86400,    # 24 hours
             db_ttl=604800,      # 7 days
@@ -822,6 +1088,9 @@ async def search_books(
         # Filter by genre/topic if requested
         if topic:
             books = [b for b in books if b.get("topic", "").lower() == topic.lower()]
+
+        if not books and page == 1:
+            return _curated_search_fallback()
 
         return {
             "books": [_proxy_book_urls(b, request) for b in books],
@@ -845,28 +1114,7 @@ async def search_books(
         )
     except Exception as e:
         logger.warning("Book search error (falling back to curated): %s", e)
-        q_lower = q.strip().lower()
-        fallback = [
-            b for b in CURATED_BOOKS
-            if (not level or b.get("cefr_level") == level.upper())
-            and (not q_lower or q_lower in b.get("title", "").lower()
-                 or q_lower in b.get("author", "").lower()
-                 or q_lower in b.get("description", "").lower())
-        ]
-        # If query is too specific and nothing matched, return all curated for the level
-        if not fallback:
-            fallback = [
-                b for b in CURATED_BOOKS
-                if not level or b.get("cefr_level") == level.upper()
-            ]
-        return {
-            "books": [_proxy_book_urls(b, request) for b in fallback],
-            "total": len(fallback),
-            "page": 1,
-            "query": q,
-            "source": "curated_fallback",
-            "is_stale": False,
-        }
+        return _curated_search_fallback()
 
 
 # ── Browse defaults per CEFR level ───────────────────────────────
@@ -902,19 +1150,58 @@ async def browse_books(
         )
 
     search_topic = topic or LEVEL_DEFAULT_TOPICS.get(level, "fiction")
-    cache_key = f"books:browse:{level.lower()}:t:{search_topic.lower()}:p:{page}"
+    cache_key = f"books:browse:v2:{level.lower()}:t:{search_topic.lower()}:p:{page}"
+    fb_redis_key = f"books:browse:fb:v2:{level.lower()}:t:{search_topic.lower()}:p:{page}"
+    use_redis = getattr(settings, "APP_ENV", "") != "testing"
     cache_service = APICacheService(db)
+
+    def _curated_browse_fallback() -> dict:
+        fallback = [
+            b for b in CURATED_BOOKS if b.get("cefr_level") == level
+        ]
+        return {
+            "books": [
+                _proxy_book_urls({**b, "cefr_info": CEFR_LEVELS.get(b["cefr_level"], {})}, request)
+                for b in fallback
+            ],
+            "level": level,
+            "page": 1,
+            "topic": search_topic,
+            "total": len(fallback),
+            "source": "curated_fallback",
+        }
+
+    if use_redis and page == 1:
+        try:
+            import json as _json
+
+            redis = await RedisClient.get_instance()
+            if redis is not None:
+                fb_cached = await redis.get(fb_redis_key)
+                if fb_cached:
+                    raw = fb_cached.decode("utf-8") if isinstance(fb_cached, bytes) else fb_cached
+                    return _json.loads(raw)
+        except Exception:
+            pass
+
+    async def _fetch_nonempty_browse() -> dict:
+        data = await _fetch_books(q="", page=page, topic=search_topic)
+        if not data.get("books"):
+            raise RuntimeError("External book providers returned no browse results")
+        return data
 
     try:
         result = await cache_service.get_or_fetch(
             cache_key=cache_key,
             api_name="gutendex",
-            fetch_fn=lambda: _fetch_books(q="", page=page, topic=search_topic),
+            fetch_fn=_fetch_nonempty_browse,
             priority=Priority.LOW,
             redis_ttl=86400,
             db_ttl=604800,
         )
         books: list[dict] = result.data.get("books", [])
+        if not books and page == 1:
+            return _curated_browse_fallback()
         return {
             "books": [_proxy_book_urls(b, request) for b in books],
             "level": level,
@@ -931,20 +1218,17 @@ async def browse_books(
         )
     except Exception as e:
         logger.warning("Book browse error (falling back to curated): %s", e)
-        fallback = [
-            b for b in CURATED_BOOKS if b.get("cefr_level") == level
-        ]
-        return {
-            "books": [
-                _proxy_book_urls({**b, "cefr_info": CEFR_LEVELS.get(b["cefr_level"], {})}, request)
-                for b in fallback
-            ],
-            "level": level,
-            "page": 1,
-            "topic": search_topic,
-            "total": len(fallback),
-            "source": "curated_fallback",
-        }
+        payload = _curated_browse_fallback()
+        if use_redis and page == 1:
+            try:
+                import json as _json
+
+                redis = await RedisClient.get_instance()
+                if redis is not None:
+                    await redis.set(fb_redis_key, _json.dumps(payload), ex=300)
+            except Exception:
+                pass
+        return payload
 
 
 @router.get("/{book_id}/quiz", summary="Get comprehension quiz for a chapter")

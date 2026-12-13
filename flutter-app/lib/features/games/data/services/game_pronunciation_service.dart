@@ -4,6 +4,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:lexilingo_app/core/services/web_tts_helper.dart';
 import 'package:lexilingo_app/features/voice/data/datasources/voice_remote_datasource.dart';
 
 /// Audio playback error that can be surfaced to the UI without blocking the game.
@@ -43,6 +44,20 @@ class JustAudioPlayerAdapter implements AudioPlayerAdapter {
 
   @override
   Future<void> playBytes(Uint8List bytes) async {
+    if (kIsWeb) {
+      final isWav = bytes.length >= 4 &&
+          bytes[0] == 0x52 &&
+          bytes[1] == 0x49 &&
+          bytes[2] == 0x46 &&
+          bytes[3] == 0x46;
+      final audioUri = Uri.dataFromBytes(
+        bytes,
+        mimeType: isWav ? 'audio/wav' : 'audio/mpeg',
+      ).toString();
+      await _player.setUrl(audioUri);
+      await _player.play();
+      return;
+    }
     await _player.setAudioSource(_BytesAudioSource(bytes));
     await _player.play();
   }
@@ -123,17 +138,27 @@ class GamePronunciationService {
   }
 
   Future<int> _playFromTts(String text, int playsLeft) async {
-    final Uint8List audioBytes = await _voiceDataSource.synthesizeSpeech(
-      text: text,
-    );
+    try {
+      final Uint8List audioBytes = await _voiceDataSource.synthesizeSpeech(
+        text: text,
+      );
 
-    final startFuture = _player.playerStateStream
-        .firstWhere((state) => state.playing)
-        .timeout(const Duration(seconds: 5));
+      final startFuture = _player.playerStateStream
+          .firstWhere((state) => state.playing)
+          .timeout(const Duration(seconds: 5));
 
-    await _player.playBytes(audioBytes);
-    await startFuture;
-    return playsLeft - 1;
+      await _player.playBytes(audioBytes);
+      await startFuture;
+      return playsLeft - 1;
+    } catch (e) {
+      if (kIsWeb && WebTtsHelper.isSupported) {
+        final spoken = await WebTtsHelper.speak(text);
+        if (spoken) {
+          return playsLeft - 1;
+        }
+      }
+      rethrow;
+    }
   }
 
   void clearError() {

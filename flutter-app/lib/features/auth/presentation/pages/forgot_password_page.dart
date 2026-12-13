@@ -4,7 +4,8 @@ import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
-import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/theme/universe_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 
 class ForgotPasswordPage extends StatefulWidget {
   const ForgotPasswordPage({super.key, String? initialEmail})
@@ -37,12 +38,11 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   Widget build(BuildContext context) {
     final authProvider = context.watch<AuthProvider>();
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.accentMintDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.scaffoldBackground,
       appBar: AppBar(
         title: Text('auth.forgotPassword'.tr()),
         centerTitle: true,
@@ -60,10 +60,12 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Icon(
-                      Icons.lock_reset,
-                      size: 56,
-                      color: isDark ? AppColors.accentMint : AppColors.primary,
+                    Center(
+                      child: OtterMascotWidget(
+                        expression: OtterExpression.thinking,
+                        santaCostume: isWinter,
+                        size: 68,
+                      ),
                     ),
                     const SizedBox(height: 16),
                     Text(
@@ -71,9 +73,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                       textAlign: TextAlign.center,
                       style: theme.textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.bold,
-                        color: isDark
-                            ? Colors.white
-                            : AppColors.surfaceDarkInput,
+                        color: u.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -81,9 +81,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                       'auth.resetPasswordInstructions'.tr(),
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: isDark
-                            ? Colors.white70
-                            : AppColors.textSlateLight,
+                        color: u.textSecondary,
                       ),
                     ),
                     const SizedBox(height: 28),
@@ -92,11 +90,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                       keyboardType: TextInputType.emailAddress,
                       decoration: InputDecoration(
                         hintText: 'auth.emailHint'.tr(),
-                        prefixIcon: const Icon(Icons.mail_outline),
+                        prefixIcon: Icon(Icons.mail_outline, color: u.textMuted),
                         filled: true,
-                        fillColor: isDark
-                            ? AppColors.surfaceDarkInput
-                            : Colors.white,
+                        fillColor: u.surface,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
@@ -137,8 +133,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                                 }
                               },
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.accentMint,
-                          foregroundColor: AppColors.accentMintDark,
+                          backgroundColor: isWinter ? u.christmasRed : u.teal,
+                          foregroundColor: isWinter ? Colors.white : u.onTeal,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),

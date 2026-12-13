@@ -1,0 +1,31 @@
+@startuml
+left to right direction
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam nodesep 26
+skinparam ranksep 22
+
+actor "System Scheduler\n(Celery Beat và Worker)" as Scheduler
+
+rectangle "Nhóm 10: Tác vụ Hệ thống Tự động (UC49–UC51)" {
+  usecase "UC49: Quét gửi thông báo nhắc Streak,\nWord of the Day và Chiến dịch" as UC49
+  usecase "UC50: Xử lý Event Stream, xếp hạng\nLeague tuần và dọn dẹp dữ liệu" as UC50
+  usecase "UC51: Quét tự động nhắc ôn tập\ntừ vựng FSRS [Đang bị khóa]" as UC51
+}
+
+actor "Firebase Auth và FCM" as FCM <<External>>
+actor "SMTP Email Gateway" as SMTP <<External>>
+
+Scheduler -- UC49
+Scheduler -- UC50
+Scheduler -- UC51
+
+UC49 -- FCM
+UC49 -- SMTP
+UC51 -- FCM
+@enduml

@@ -425,6 +425,7 @@ from api.routes import (  # noqa: E402
     translate,
     tts,
     voice,
+    writing_diff,
 )
 
 app.include_router(chat.router, prefix="/api/v1/chat", tags=["Chat"])
@@ -436,6 +437,7 @@ app.include_router(topic_chat.router, prefix="/api/v1/topics", tags=["Topic Chat
 app.include_router(admin.router, prefix="/api/v1/admin", tags=["Admin"])
 app.include_router(ai.router, prefix="/api/v1/ai", tags=["AI Analytics"])
 app.include_router(translate.router, prefix="/api/v1/ai", tags=["Translate"])
+app.include_router(writing_diff.router, prefix="/api/v1/writing", tags=["Writing Diff"])
 app.include_router(lexi_chat.router, tags=["Lexi Chat"])
 app.include_router(ollama_router.router, prefix="/api/v1", tags=["Ollama"])
 app.include_router(content_agent.router, tags=["Internal Content Agent"])
@@ -478,9 +480,32 @@ async def health_check():
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             },
         )
+    services_status: dict[str, str] = {"knowledge_graph": "connected"}
+    try:
+        is_mongo_up = bool(getattr(mongodb_manager, "is_connected", False))
+        if not is_mongo_up:
+            try:
+                is_mongo_up = getattr(mongodb_manager, "db", None) is not None
+            except RuntimeError:
+                is_mongo_up = False
+        services_status["mongodb"] = "connected" if is_mongo_up else "disconnected"
+    except Exception:
+        services_status["mongodb"] = "disconnected"
+
+    try:
+        redis_conn = await get_redis()
+        if redis_conn is not None:
+            await asyncio.wait_for(redis_conn.ping(), timeout=0.5)
+            services_status["redis"] = "connected"
+        else:
+            services_status["redis"] = "disconnected"
+    except Exception:
+        services_status["redis"] = "disconnected"
+
     return {
         "status": "healthy",
         "timestamp": datetime.now(timezone.utc).isoformat(),
+        "services": services_status,
         "providers": {
             "groq_configured": bool(
                 os.getenv("GROQ_API_KEY", "").strip()

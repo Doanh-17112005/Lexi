@@ -4,7 +4,8 @@ import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
-import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/theme/universe_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 
 class ResetPasswordPage extends StatefulWidget {
   const ResetPasswordPage({super.key, this.initialToken});
@@ -42,12 +43,11 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
   Widget build(BuildContext context) {
     final authProvider = context.watch<AuthProvider>();
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.accentMintDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.scaffoldBackground,
       appBar: AppBar(
         title: Text('auth.createNewPassword'.tr()),
         centerTitle: true,
@@ -65,14 +65,20 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Center(
+                      child: OtterMascotWidget(
+                        expression: OtterExpression.thinking,
+                        santaCostume: isWinter,
+                        size: 64,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     Text(
                       'auth.setNewPassword'.tr(),
                       textAlign: TextAlign.center,
                       style: theme.textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.bold,
-                        color: isDark
-                            ? Colors.white
-                            : AppColors.surfaceDarkInput,
+                        color: u.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -80,9 +86,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                       'auth.useResetToken'.tr(),
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: isDark
-                            ? Colors.white70
-                            : AppColors.textSlateLight,
+                        color: u.textSecondary,
                       ),
                     ),
                     const SizedBox(height: 24),
@@ -93,9 +97,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                         labelText: 'auth.resetToken'.tr(),
                         prefixIcon: const Icon(Icons.vpn_key_outlined),
                         filled: true,
-                        fillColor: isDark
-                            ? AppColors.surfaceDarkInput
-                            : Colors.white,
+                        fillColor: u.surface,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
@@ -127,9 +129,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                           },
                         ),
                         filled: true,
-                        fillColor: isDark
-                            ? AppColors.surfaceDarkInput
-                            : Colors.white,
+                        fillColor: u.surface,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
@@ -165,9 +165,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                           },
                         ),
                         filled: true,
-                        fillColor: isDark
-                            ? AppColors.surfaceDarkInput
-                            : Colors.white,
+                        fillColor: u.surface,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
@@ -211,8 +209,8 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                                 }
                               },
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.accentMint,
-                          foregroundColor: AppColors.accentMintDark,
+                          backgroundColor: isWinter ? u.christmasRed : u.teal,
+                          foregroundColor: isWinter ? Colors.white : u.onTeal,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),

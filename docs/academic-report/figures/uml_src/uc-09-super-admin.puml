@@ -1,0 +1,27 @@
+@startuml
+left to right direction
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam nodesep 26
+skinparam ranksep 22
+
+actor "Admin" as Admin
+actor "Super Admin" as SuperAdmin
+
+Admin <|-- SuperAdmin
+
+rectangle "Nhóm 9: Quản trị Hệ thống Cấp cao Super Admin (UC46–UC48)" {
+  usecase "UC46: Quản trị danh sách Admin\nvà phân quyền vai trò RBAC" as UC46
+  usecase "UC47: Cấu hình AI Chat Proxy\nvà giám sát mô hình AI Service" as UC47
+  usecase "UC48: Giám sát CSDL, Seed dữ liệu\nvà Reset hạn mức API" as UC48
+}
+
+SuperAdmin -- UC46
+SuperAdmin -- UC47
+SuperAdmin -- UC48
+@enduml

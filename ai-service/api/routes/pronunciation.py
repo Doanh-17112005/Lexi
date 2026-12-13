@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import tempfile
 import time
 import uuid
+from difflib import SequenceMatcher
 from typing import Tuple
 
 import numpy as np
@@ -17,7 +19,12 @@ from api.core.auth import AuthenticatedUser, get_current_user
 from api.core.audit_emitter import emit_ai_audit_event
 from api.core.quota_guard import default_token_cost_for_endpoint, enforce_user_quota
 from api.routes.stt import _validate_audio_magic
-from api.services.hubert_service import get_hubert_service
+from api.services.hubert_service import (
+    PronunciationError,
+    PronunciationResult,
+    get_hubert_service,
+)
+from api.services.stt_service import get_stt_service
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -79,6 +86,96 @@ def _decode_audio_file(path: str) -> Tuple[np.ndarray, int]:
     return audio, int(sample_rate)
 
 
+def _normalize_pronunciation_tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower())
+
+
+def _score_transcript_pronunciation(
+    *,
+    target_text: str,
+    transcription: str,
+    stt_confidence: float,
+    duration_ms: float,
+) -> PronunciationResult:
+    """Score pronunciation from Faster-Whisper transcription and confidence.
+
+    Keeps phoneme_scores honest by exposing only overall measured confidence
+    instead of fabricating vowel/consonant subscores.
+    """
+    conf = max(0.0, min(1.0, float(stt_confidence or 0.0)))
+    target_tokens = _normalize_pronunciation_tokens(target_text)
+    spoken_tokens = _normalize_pronunciation_tokens(transcription)
+    cleaned_transcript = transcription.strip()
+
+    if not spoken_tokens:
+        return PronunciationResult(
+            overall_score=0.0,
+            phoneme_scores={"overall_confidence": 0.0},
+            errors=[
+                PronunciationError(
+                    phoneme=target_text,
+                    expected=target_text,
+                    actual="",
+                    position=0,
+                    confidence=0.0,
+                    suggestion=(
+                        f"No clear speech detected for '{target_text}'. "
+                        "Speak clearly closer to the microphone and try again."
+                    ),
+                )
+            ],
+            duration_ms=round(duration_ms, 1),
+            transcription="",
+        )
+
+    target_norm = " ".join(target_tokens)
+    spoken_norm = " ".join(spoken_tokens)
+    char_sim = SequenceMatcher(None, target_norm, spoken_norm).ratio()
+    matched = sum(1 for tok in target_tokens if tok in spoken_tokens)
+    word_overlap = matched / max(1, len(target_tokens))
+    is_exact = (target_norm == spoken_norm) or (
+        len(target_tokens) == 1 and target_tokens[0] in spoken_tokens
+    )
+
+    if is_exact:
+        overall_score = round(
+            min(100.0, max(78.0, (0.72 + 0.28 * max(conf, 0.70)) * 100.0)),
+            1,
+        )
+        errors: list[PronunciationError] = []
+    else:
+        text_match = 0.65 * char_sim + 0.35 * word_overlap
+        overall_score = round(
+            min(95.0, max(0.0, (0.78 * text_match + 0.22 * conf) * 100.0)),
+            1,
+        )
+        errors = (
+            []
+            if text_match >= 0.9
+            else [
+                PronunciationError(
+                    phoneme=target_text,
+                    expected=target_text,
+                    actual=cleaned_transcript,
+                    position=0,
+                    confidence=round(conf, 3),
+                    suggestion=(
+                        f"Heard '{cleaned_transcript}' instead of '{target_text}'. "
+                        "Listen to the sample audio and try again."
+                    ),
+                )
+            ]
+        )
+
+    return PronunciationResult(
+        overall_score=overall_score,
+        phoneme_scores={"overall_confidence": round(conf, 4)},
+        errors=errors,
+        duration_ms=round(duration_ms, 1),
+        transcription=cleaned_transcript,
+    )
+
+
 @router.post(
     "/assess-pronunciation",
     summary="Assess pronunciation with HuBERT",
@@ -129,12 +226,28 @@ async def assess_pronunciation(
                 raise HTTPException(status_code=400, detail="Audio file is empty")
 
         waveform, sample_rate = await run_in_threadpool(_decode_audio_file, tmp_path)
-        hubert = await get_hubert_service()
-        result = await hubert.analyze_pronunciation(
-            waveform,
-            sample_rate=sample_rate,
-            reference_text=target_text,
-        )
+        assessment_engine = "hubert"
+        try:
+            hubert = await get_hubert_service()
+            result = await hubert.analyze_pronunciation(
+                waveform,
+                sample_rate=sample_rate,
+                reference_text=target_text,
+            )
+        except (ModuleNotFoundError, ImportError, RuntimeError) as hubert_exc:
+            logger.warning(
+                "HuBERT unavailable (%s); falling back to Faster-Whisper STT pronunciation scoring",
+                hubert_exc,
+            )
+            stt_result = await get_stt_service().transcribe_file(tmp_path, "en")
+            elapsed_ms = (time.time() - start_time) * 1000.0
+            result = _score_transcript_pronunciation(
+                target_text=target_text,
+                transcription=str(stt_result.get("text") or ""),
+                stt_confidence=float(stt_result.get("confidence") or 0.0),
+                duration_ms=elapsed_ms,
+            )
+            assessment_engine = "faster-whisper-fallback"
 
         await emit_ai_audit_event(
             {
@@ -142,6 +255,7 @@ async def assess_pronunciation(
                 "user_id": current_user.user_id,
                 "endpoint": "stt.assess_pronunciation",
                 "status": "success",
+                "assessment_engine": assessment_engine,
                 "latency_ms": int((time.time() - start_time) * 1000),
                 "quota": {
                     "rpm_used": quota.rpm_used,
@@ -159,6 +273,7 @@ async def assess_pronunciation(
         return {
             "success": True,
             "target_text": target_text,
+            "assessment_engine": assessment_engine,
             **result.to_dict(),
         }
     except HTTPException:

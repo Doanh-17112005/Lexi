@@ -47,18 +47,27 @@ MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 
 
 def resolve_pinned_ip(host: str) -> str:
-    """Resolve *host* and return its first publicly-routable address.
+    """Resolve *host* and return its first publicly-routable address (preferring IPv4).
 
     Raises ValueError (caller should treat as reject, not skip) if the host
     doesn't resolve or every resolved address is private/loopback/link-local.
     """
     infos = socket.getaddrinfo(host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    v4_candidates: list[str] = []
+    v6_candidates: list[str] = []
     for info in infos:
         candidate = info[4][0]
         parsed = ip_address(candidate)
         # is_global alone still admits multicast ranges (224.0.0.0/4, ff00::/8).
         if parsed.is_global and not parsed.is_multicast:
-            return candidate
+            if parsed.version == 4:
+                v4_candidates.append(candidate)
+            else:
+                v6_candidates.append(candidate)
+    if v4_candidates:
+        return v4_candidates[0]
+    if v6_candidates:
+        return v6_candidates[0]
     raise ValueError(f"No public address resolved for host: {host}")
 
 

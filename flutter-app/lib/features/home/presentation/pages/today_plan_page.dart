@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:lexilingo_app/core/widgets/app_back_button.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/home/presentation/providers/home_provider.dart';
 import 'package:lexilingo_app/features/home/presentation/widgets/home_page/today_plan_data.dart';
 import 'package:lexilingo_app/features/home/presentation/widgets/home_page/today_plan_models.dart';
@@ -53,7 +54,11 @@ class _TodayPlanPageState extends State<TodayPlanPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = AppColorRoles.primary(isDark);
+    final u = context.universe;
+    final accent = u.isChristmasWinter ? u.teal : AppColorRoles.primary(isDark);
+    final buttonFg = u.isChristmasWinter
+        ? u.onTeal
+        : Theme.of(context).colorScheme.surface;
 
     return Scaffold(
       appBar: AppBar(
@@ -92,10 +97,12 @@ class _TodayPlanPageState extends State<TodayPlanPage> {
                           icon: Icon(nextTask.icon),
                           label: Text('home.todayPlan.startNext'.tr()),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: accent,
-                            foregroundColor: Theme.of(
-                              context,
-                            ).colorScheme.surface,
+                            backgroundColor: u.isChristmasWinter
+                                ? u.christmasRed
+                                : accent,
+                            foregroundColor: u.isChristmasWinter
+                                ? Colors.white
+                                : buttonFg,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
                             ),
@@ -138,6 +145,48 @@ class _TodayPlanHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colorScheme = Theme.of(context).colorScheme;
+    final u = context.universe;
+
+    if (u.isChristmasWinter) {
+      return WinterHeroCard(
+        badgeLabel: 'home.todayPlan.title'.tr(),
+        badgeIcon: Icons.ac_unit_rounded,
+        title: 'home.todayPlan.heroTitle'.tr(),
+        subtitle: 'home.todayPlan.heroSubtitle'.tr(),
+        trailing: const OtterMascotWidget(
+          expression: OtterExpression.encouraging,
+          santaCostume: true,
+          size: 52,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                minHeight: 9,
+                value: snapshot.progress,
+                backgroundColor: Colors.white.withValues(alpha: 0.20),
+                valueColor: AlwaysStoppedAnimation<Color>(u.warmGold),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'home.todayPlan.completedSummary'.tr(
+                namedArgs: {
+                  'completed': '${snapshot.completedCount}',
+                  'total': '${snapshot.totalCount}',
+                },
+              ),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: u.heroTextSecondary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Container(
       padding: const EdgeInsets.all(18),

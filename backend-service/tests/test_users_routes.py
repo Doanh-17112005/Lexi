@@ -287,6 +287,21 @@ class TestGetUserById:
         assert response.status_code == 200
         assert response.json().get("email") == "other@example.com"
 
+    @pytest.mark.asyncio
+    async def test_returns_422_and_never_500_for_non_uuid(self, auth_client):
+        client, _, _, _ = auth_client
+        response = await client.get(f"{BASE}/nonexistent-id")
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_user_crud_get_by_id_handles_malformed_uuid(self):
+        from app.crud.user import UserCRUD
+
+        mock_db = MagicMock()
+        mock_db.execute = AsyncMock()
+        assert await UserCRUD.get_by_id(mock_db, "nonexistent-id") is None
+        mock_db.execute.assert_not_awaited()
+
 
 # ============================================================================
 # GET /api/v1/users/me/level  — Level info

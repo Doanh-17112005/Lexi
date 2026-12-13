@@ -154,6 +154,7 @@ class AnswerSubmitResponse(BaseModel):
     is_correct: bool
     correct_answer: Optional[str | Dict[str, Any]] = None
     explanation: Optional[str] = None
+    explanation_detail: Optional[Dict[str, Any]] = None
     xp_earned: int = 0
     lives_remaining: int
     hints_remaining: int

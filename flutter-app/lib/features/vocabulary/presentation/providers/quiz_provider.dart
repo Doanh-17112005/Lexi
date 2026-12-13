@@ -66,6 +66,8 @@ class QuizProvider extends ChangeNotifier {
 
   int _wordCount = 0;
   int _totalXpEarned = 0;
+  int _fallbackBatchIndex = 0;
+  final Map<String, int> _topicBatchIndex = {};
 
   // Getters
   bool get isLoading => _isLoading;
@@ -109,16 +111,49 @@ class QuizProvider extends ChangeNotifier {
           notifyListeners();
         },
         (dueList) async {
-          if (dueList.isEmpty) {
-            _errorMessage = 'No vocabulary due for review!';
-            _isLoading = false;
-            notifyListeners();
+          if (dueList.isNotEmpty) {
+            final selected = dueList.take(wordTarget).toList();
+            final cards = await _loadCards(selected);
+            await _finalizeWithCards(cards);
             return;
           }
 
-          final selected = dueList.take(wordTarget).toList();
-          final cards = await _loadCards(selected);
-          await _finalizeWithCards(cards);
+          // Fallback to fresh published master catalog words so learners can quiz anytime
+          final offset = (_fallbackBatchIndex * wordTarget) % 1500;
+          _fallbackBatchIndex++;
+          var catalogRes = await vocabularyRepository.getVocabularyItems(
+            limit: wordTarget * 2,
+            offset: offset,
+          );
+          final emptyAtOffset = catalogRes.fold(
+            (_) => false,
+            (items) => items.isEmpty && offset > 0,
+          );
+          if (emptyAtOffset) {
+            _fallbackBatchIndex = 1;
+            catalogRes = await vocabularyRepository.getVocabularyItems(
+              limit: wordTarget * 2,
+              offset: 0,
+            );
+          }
+          await catalogRes.fold(
+            (_) async {
+              _errorMessage = 'No vocabulary due for review!';
+              _isLoading = false;
+              notifyListeners();
+            },
+            (vocabItems) async {
+              if (vocabItems.isEmpty) {
+                _errorMessage = 'No vocabulary due for review!';
+                _isLoading = false;
+                notifyListeners();
+                return;
+              }
+              final chosen = vocabItems.take(wordTarget).toList();
+              final cards = await _attachCollectionCards(chosen);
+              await _finalizeWithCards(cards);
+            },
+          );
         },
       );
     } catch (e) {
@@ -177,10 +212,25 @@ class QuizProvider extends ChangeNotifier {
 
     try {
       final canonicalTag = normalizeVocabularyTopic(tag) ?? tag;
-      final itemsResult = await vocabularyRepository.getVocabularyItems(
+      final batchIdx = _topicBatchIndex[canonicalTag] ?? 0;
+      _topicBatchIndex[canonicalTag] = batchIdx + 1;
+      var itemsResult = await vocabularyRepository.getVocabularyItems(
         tag: canonicalTag,
         limit: limit,
+        offset: batchIdx * limit,
       );
+      final needsWrap = itemsResult.fold(
+        (_) => false,
+        (items) => items.isEmpty && batchIdx > 0,
+      );
+      if (needsWrap) {
+        _topicBatchIndex[canonicalTag] = 1;
+        itemsResult = await vocabularyRepository.getVocabularyItems(
+          tag: canonicalTag,
+          limit: limit,
+          offset: 0,
+        );
+      }
       await itemsResult.fold(
         (failure) async {
           _errorMessage = failure.message;
@@ -194,28 +244,7 @@ class QuizProvider extends ChangeNotifier {
             notifyListeners();
             return;
           }
-
-          final collectionResult =
-              await vocabularyRepository.getUserCollection(limit: 200);
-          final collectionMap = collectionResult.fold(
-            (failure) => <String, UserVocabularyEntity>{},
-            (collection) => {for (final uc in collection) uc.vocabularyId: uc},
-          );
-
-          final cardFutures = vocabItems.map((item) async {
-            var userVocab = collectionMap[item.id];
-            if (userVocab == null) {
-              final added = await vocabularyRepository.addToCollection(item.id);
-              userVocab = added.fold((failure) => null, (uv) => uv);
-            }
-            if (userVocab == null) return null;
-            return ReviewCardEntity(
-              userVocabulary: userVocab,
-              vocabularyItem: item,
-            );
-          });
-          final cards =
-              (await Future.wait(cardFutures)).whereType<ReviewCardEntity>().toList();
+          final cards = await _attachCollectionCards(vocabItems);
           await _finalizeWithCards(cards);
         },
       );
@@ -224,6 +253,33 @@ class QuizProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  Future<List<ReviewCardEntity>> _attachCollectionCards(
+    List<VocabularyItemEntity> vocabItems,
+  ) async {
+    final collectionResult =
+        await vocabularyRepository.getUserCollection(limit: 200);
+    final collectionMap = collectionResult.fold(
+      (failure) => <String, UserVocabularyEntity>{},
+      (collection) => {for (final uc in collection) uc.vocabularyId: uc},
+    );
+
+    final cardFutures = vocabItems.map((item) async {
+      var userVocab = collectionMap[item.id];
+      if (userVocab == null) {
+        final added = await vocabularyRepository.addToCollection(item.id);
+        userVocab = added.fold((failure) => null, (uv) => uv);
+      }
+      if (userVocab == null) return null;
+      return ReviewCardEntity(
+        userVocabulary: userVocab,
+        vocabularyItem: item,
+      );
+    });
+    return (await Future.wait(cardFutures))
+        .whereType<ReviewCardEntity>()
+        .toList();
   }
 
   /// Build the distractor pool and question deck from prepared cards, then

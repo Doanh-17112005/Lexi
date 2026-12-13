@@ -37,7 +37,37 @@ class GameScore:
 
 
 def _normalize_answer(value: Any) -> str:
-    return str(value or "").strip().casefold()
+    return " ".join(str(value or "").strip().split()).casefold()
+
+
+def normalize_game_answer(value: Any) -> str:
+    """Normalize a submitted or expected game answer for comparison."""
+    return _normalize_answer(value)
+
+
+def accepted_answers_for_item(expected: Mapping[str, Any]) -> set[str]:
+    """Return normalized primary and alternative accepted answers for an expected item."""
+    candidates: list[Any] = [expected.get("answer")]
+    raw_accepted = expected.get("accepted_answers")
+    if isinstance(raw_accepted, (list, tuple, set)):
+        candidates.extend(raw_accepted)
+    explanation = expected.get("explanation")
+    if isinstance(explanation, Mapping):
+        exp_accepted = explanation.get("accepted_answers")
+        if isinstance(exp_accepted, (list, tuple, set)):
+            candidates.extend(exp_accepted)
+
+    normalized = {_normalize_answer(candidate) for candidate in candidates}
+    normalized.discard("")
+    return normalized
+
+
+def is_answer_correct(submitted: Any, expected: Mapping[str, Any]) -> bool:
+    """Check whether a submitted answer matches the primary or any accepted answer."""
+    norm_submitted = _normalize_answer(submitted)
+    if not norm_submitted:
+        return False
+    return norm_submitted in accepted_answers_for_item(expected)
 
 
 def _validated_expected_items(
@@ -113,11 +143,7 @@ def score_game(
     incorrect_ids: set[str] = set()
     for item_id, expected in expected_by_id.items():
         submitted = submitted_by_id.get(item_id)
-        is_correct = (
-            submitted is not None
-            and submitted == _normalize_answer(expected["answer"])
-        )
-        if is_correct:
+        if submitted is not None and is_answer_correct(submitted, expected):
             correct_count += 1
             raw_xp += int(expected["xp_value"])
         else:

@@ -20,18 +20,40 @@ from typing import Awaitable, Callable, List, Optional
 import httpx
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
-from app.core.cache import build_cache_key, get_cached, set_cached, delete_cached
+from app.core.dependencies import get_current_admin, get_current_user
+from app.core.cache import build_cache_key, get_cached, set_cached, delete_cached, invalidate_cache
 from app.clients.ai_service_client import AIServiceClient
 from app.models.user import User
-from app.models.vocabulary import DifficultyLevel
+from app.models.vocabulary import DifficultyLevel, PartOfSpeech, UserVocabulary, VocabularyItem, VocabularyStatus
 from app.crud.vocabulary import vocabulary_crud
 from app.services.streak_service import record_daily_activity, update_user_streak
 from app.services.vocabulary_catalog_policy import canonical_topic
-from app.services.content_publication_policy import is_vocabulary_learner_visible
+from app.services.content_publication_policy import (
+    PUBLICATION_DRAFT,
+    PUBLICATION_PUBLISHED,
+    PUBLICATION_QUARANTINED,
+    classify_vocabulary_publication,
+)
+from app.services.vocabulary_staging_service import (
+    ALLOWED_PARTS_OF_SPEECH,
+    CEFR_LEVELS,
+    build_tags_payload,
+    build_translation_payload,
+    check_publish_gate,
+    compute_staging_summary,
+    deduplicate_lexical_records,
+    filter_learner_eligible_vocabulary,
+    get_cached_staging_deduped,
+    is_vocabulary_item_learner_eligible,
+    load_staging_catalog,
+    serialize_admin_vocabulary_item,
+)
+from app.services.game_encounter_service import is_real_async_db
 from app.schemas.common import MessageResponse
 from app.schemas.vocabulary import (
     VocabularyItemResponse,
@@ -50,7 +72,14 @@ from app.schemas.vocabulary import (
     VocabularyBulkAddRequest,
     VocabularyDeckCreate,
     VocabularyDeckResponse,
-    AddToDeckRequest
+    AddToDeckRequest,
+    AdminVocabularyCreateRequest,
+    AdminVocabularyItemResponse,
+    AdminVocabularyListResponse,
+    AdminVocabularyQAReviewRequest,
+    AdminVocabularyQAReviewResponse,
+    AdminVocabularyUpdateRequest,
+    VocabularyStagingSummaryResponse,
 )
 
 router = APIRouter(tags=["vocabulary"])
@@ -141,7 +170,7 @@ async def get_word_of_day(
     """
     cache_key = build_cache_key("word_of_day", date=str(date.today()))
     cached = await get_cached(cache_key)
-    if cached and is_vocabulary_learner_visible(cached.get("tags")):
+    if cached and is_vocabulary_item_learner_eligible(cached):
         return VocabularyItemResponse.model_validate(cached)
 
     from sqlalchemy import func, select as sa_select
@@ -162,16 +191,35 @@ async def get_word_of_day(
     item = item_result.scalar_one_or_none()
     if item is None:
         raise HTTPException(status_code=404, detail="Word of the day not available")
-    if not is_vocabulary_learner_visible(getattr(item, "tags", None)):
-        rows = (
+    if not is_vocabulary_item_learner_eligible(item):
+        eligible_rows = (
             await db.execute(
-                sa_select(VocabModel).order_by(VocabModel.created_at, VocabModel.id)
+                sa_select(
+                    VocabModel.id,
+                    VocabModel.word,
+                    VocabModel.definition,
+                    VocabModel.difficulty_level,
+                    VocabModel.tags,
+                ).order_by(VocabModel.created_at, VocabModel.id)
             )
-        ).scalars().all()
-        eligible = [row for row in rows if is_vocabulary_learner_visible(row.tags)]
-        if not eligible:
-            raise HTTPException(status_code=404, detail="No published vocabulary items found")
-        item = eligible[date.today().toordinal() % len(eligible)]
+        ).all()
+        if eligible_rows and hasattr(eligible_rows[0], "translation"):
+            eligible = filter_learner_eligible_vocabulary(eligible_rows)
+            if not eligible:
+                raise HTTPException(status_code=404, detail="No published vocabulary items found")
+            item = eligible[date.today().toordinal() % len(eligible)]
+        else:
+            eligible_ids = [
+                row.id
+                for row in eligible_rows
+                if is_vocabulary_item_learner_eligible(row)
+            ]
+            if not eligible_ids:
+                raise HTTPException(status_code=404, detail="No published vocabulary items found")
+            chosen_id = eligible_ids[date.today().toordinal() % len(eligible_ids)]
+            item = (
+                await db.execute(sa_select(VocabModel).where(VocabModel.id == chosen_id))
+            ).scalar_one()
 
     response = VocabularyItemResponse.model_validate(item)
     await set_cached(cache_key, response.model_dump(mode="json"), ttl=86400)
@@ -278,7 +326,7 @@ async def get_vocabulary_item(
     """
     item = await vocabulary_crud.get_vocabulary_item(db, vocabulary_id)
     
-    if not item or not is_vocabulary_learner_visible(getattr(item, "tags", None)):
+    if not item or not is_vocabulary_item_learner_eligible(item):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Vocabulary item not found"
@@ -360,6 +408,14 @@ async def get_user_collection(
     )
 
 
+async def _invalidate_user_vocab_stats_cache(user_id: uuid.UUID) -> None:
+    """Clear the short-lived vocab stats cache after a collection mutation."""
+    try:
+        await delete_cached(build_cache_key("vocab_stats", user_id=str(user_id)))
+    except Exception:
+        pass
+
+
 @router.post("/collection", response_model=UserVocabularyResponse, status_code=status.HTTP_201_CREATED)
 async def add_to_collection(
     vocabulary_id: uuid.UUID,
@@ -376,9 +432,9 @@ async def add_to_collection(
     - interval: 1 day
     - next_review_date: Tomorrow
     """
-    # Verify vocabulary exists and is learner-visible (published)
+    # Verify vocabulary exists and is learner-visible (published & valid)
     vocab = await vocabulary_crud.get_vocabulary_item(db, vocabulary_id)
-    if not vocab or not is_vocabulary_learner_visible(getattr(vocab, "tags", None)):
+    if not vocab or not is_vocabulary_item_learner_eligible(vocab):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Vocabulary item not found"
@@ -390,7 +446,46 @@ async def add_to_collection(
         user_id=current_user.id,
         vocabulary_id=vocabulary_id
     )
+    await _invalidate_user_vocab_stats_cache(current_user.id)
     
+    return user_vocab
+
+
+class UpdateVocabularyStatusRequest(BaseModel):
+    status: VocabularyStatus
+
+
+@router.patch("/collection/{user_vocabulary_id}/status", response_model=UserVocabularyResponse)
+async def update_vocabulary_status(
+    user_vocabulary_id: uuid.UUID,
+    payload: UpdateVocabularyStatusRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update manual Known/Unknown status without altering SM-2 SRS scheduling or XP."""
+    if payload.status not in {VocabularyStatus.LEARNING, VocabularyStatus.MASTERED}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Status must be 'learning' or 'mastered'.",
+        )
+    result = await db.execute(
+        select(UserVocabulary).where(
+            and_(
+                UserVocabulary.id == user_vocabulary_id,
+                UserVocabulary.user_id == current_user.id,
+            )
+        )
+    )
+    user_vocab = result.scalar_one_or_none()
+    if not user_vocab:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vocabulary item not found in your collection",
+        )
+    user_vocab.status = payload.status
+    await db.commit()
+    await db.refresh(user_vocab)
+    await _invalidate_user_vocab_stats_cache(current_user.id)
     return user_vocab
 
 
@@ -417,6 +512,13 @@ async def quick_save_to_collection(
         )
 
     vocab_item = await vocabulary_crud.find_vocabulary_by_word(db, normalized_word)
+    if vocab_item is not None and not is_vocabulary_item_learner_eligible(vocab_item):
+        if classify_vocabulary_publication(vocab_item.tags) == PUBLICATION_QUARANTINED:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This vocabulary item is quarantined and unavailable",
+            )
+        vocab_item = None
     created_new_item = False
 
     if not vocab_item:
@@ -468,6 +570,8 @@ async def quick_save_to_collection(
             await db.commit()
             await db.refresh(user_vocab)
 
+    await _invalidate_user_vocab_stats_cache(current_user.id)
+
     return QuickSaveVocabularyResponse(
         user_vocabulary=UserVocabularyResponse.model_validate(user_vocab),
         vocabulary=VocabularyItemResponse.model_validate(vocab_item),
@@ -487,11 +591,13 @@ async def bulk_add_to_collection(
     Bulk add multiple vocabulary items to collection.
     Useful when completing a lesson with many new words.
     """
-    return await vocabulary_crud.bulk_add_to_collection(
+    added = await vocabulary_crud.bulk_add_to_collection(
         db,
         user_id=current_user.id,
         vocabulary_ids=request.vocabulary_ids,
     )
+    await _invalidate_user_vocab_stats_cache(current_user.id)
+    return added
 
 
 # ===== Review System =====
@@ -1041,3 +1147,448 @@ async def remove_from_deck(
     return MessageResponse(
         message="Item removed from deck successfully"
     )
+
+
+# ===== Admin Vocabulary Staging & Editorial QA Gate =====
+
+
+_STAGING_SUMMARY_CACHE_KEY = "vocab:admin:staging_summary:v1"
+
+
+async def _invalidate_vocabulary_public_caches() -> None:
+    await invalidate_cache("vocab_items")
+    await invalidate_cache("word_of_day")
+    await delete_cached(_STAGING_SUMMARY_CACHE_KEY)
+
+
+@router.get("/admin/staging-summary", response_model=VocabularyStagingSummaryResponse)
+async def get_vocabulary_staging_summary(
+    admin_user: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return live DB vocabulary QA/CEFR metrics alongside curated staging catalog counts."""
+    use_redis = is_real_async_db(db)
+    if use_redis:
+        cached_summary = await get_cached(_STAGING_SUMMARY_CACHE_KEY)
+        if isinstance(cached_summary, dict):
+            return VocabularyStagingSummaryResponse(**cached_summary)
+
+    rows = (await db.execute(select(VocabularyItem))).scalars().all()
+    summary = compute_staging_summary(db_items=rows)
+    if use_redis:
+        await set_cached(_STAGING_SUMMARY_CACHE_KEY, summary, ttl=60)
+    return VocabularyStagingSummaryResponse(**summary)
+
+
+@router.get("/admin/staging-catalog")
+async def list_vocabulary_staging_catalog(
+    cefr_level: Optional[str] = Query(None, description="Filter by CEFR level A1-C2"),
+    audit_status: Optional[str] = Query(None, description="CONFIRMED_SOURCE, CONFLICT, or BLOCKED"),
+    topic: Optional[str] = Query(None, description="Filter by canonical topic"),
+    search: Optional[str] = Query(None, description="Search word or definition"),
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    admin_user: User = Depends(get_current_admin),
+):
+    """Inspect curated `cefr_vocab_staging.json` candidates (read-only staging catalog)."""
+    catalog, valid_records, rejected = get_cached_staging_deduped()
+
+    level_filter = cefr_level.strip().upper() if cefr_level and cefr_level.strip() else None
+    audit_filter = audit_status.strip().upper() if audit_status and audit_status.strip() else None
+    topic_filter = canonical_topic(topic) if topic and topic.strip() else None
+    search_term = search.strip().casefold() if search and search.strip() else None
+
+    filtered: list[dict] = []
+    for rec in valid_records:
+        if level_filter and rec.get("cefr_level") != level_filter:
+            continue
+        if audit_filter and rec.get("audit_status") != audit_filter:
+            continue
+        if topic_filter and topic_filter not in (rec.get("topic_tags") or []):
+            continue
+        if search_term:
+            haystack = " ".join(
+                [
+                    str(rec.get("word") or ""),
+                    str(rec.get("definition") or ""),
+                    str(rec.get("vietnamese_meaning") or ""),
+                ]
+            ).casefold()
+            if search_term not in haystack:
+                continue
+        filtered.append(rec)
+
+    page_items = filtered[offset : offset + limit]
+    return {
+        "metadata": catalog.get("metadata") or {},
+        "items": page_items,
+        "total": len(filtered),
+        "rejected_count": len(rejected),
+        "limit": limit,
+        "offset": offset,
+        "has_more": (offset + len(page_items)) < len(filtered),
+    }
+
+
+@router.get("/admin/items", response_model=AdminVocabularyListResponse)
+async def list_admin_vocabulary_items(
+    search: Optional[str] = Query(None),
+    difficulty_level: Optional[str] = Query(None),
+    topic: Optional[str] = Query(None),
+    qa_status: Optional[str] = Query(None),
+    publication_status: Optional[str] = Query(None),
+    audit_status: Optional[str] = Query(None),
+    incomplete_only: bool = Query(False),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    admin_user: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """List DB vocabulary items with full rich lexical metadata & QA diagnostics."""
+    query = select(VocabularyItem).order_by(VocabularyItem.word, VocabularyItem.id)
+    if search and search.strip():
+        pattern = f"%{search.strip()}%"
+        query = query.where(
+            or_(
+                VocabularyItem.word.ilike(pattern),
+                VocabularyItem.definition.ilike(pattern),
+            )
+        )
+    if difficulty_level and difficulty_level.strip():
+        query = query.where(
+            VocabularyItem.difficulty_level == difficulty_level.strip().upper()
+        )
+
+    topic_filter = canonical_topic(topic) if topic and topic.strip() else None
+    qa_filter = qa_status.strip().upper() if qa_status and qa_status.strip() else None
+    pub_filter = (
+        publication_status.strip().upper()
+        if publication_status and publication_status.strip()
+        else None
+    )
+    audit_filter = audit_status.strip().upper() if audit_status and audit_status.strip() else None
+
+    if (
+        is_real_async_db(db)
+        and not topic_filter
+        and not qa_filter
+        and not pub_filter
+        and not audit_filter
+        and not incomplete_only
+    ):
+        total = int(
+            await db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
+            or 0
+        )
+        page_rows = (await db.execute(query.offset(offset).limit(limit))).scalars().all()
+        page_items = [serialize_admin_vocabulary_item(row) for row in page_rows]
+        return AdminVocabularyListResponse(
+            items=[AdminVocabularyItemResponse(**item) for item in page_items],
+            total=total,
+            limit=limit,
+            offset=offset,
+            has_more=(offset + len(page_items)) < total,
+        )
+
+    rows = (await db.execute(query)).scalars().all()
+    matched: list[dict] = []
+    for row in rows:
+        item_data = serialize_admin_vocabulary_item(row)
+        if topic_filter and topic_filter not in item_data["topics"]:
+            continue
+        if qa_filter and item_data["qa_status"] != qa_filter:
+            continue
+        if pub_filter and item_data["publication_status"] != pub_filter:
+            continue
+        if audit_filter and item_data["audit_status"] != audit_filter:
+            continue
+        if incomplete_only and item_data["is_complete"]:
+            continue
+        matched.append(item_data)
+
+    page_items = matched[offset : offset + limit]
+    return AdminVocabularyListResponse(
+        items=[AdminVocabularyItemResponse(**item) for item in page_items],
+        total=len(matched),
+        limit=limit,
+        offset=offset,
+        has_more=(offset + len(page_items)) < len(matched),
+    )
+
+
+@router.post("/admin/items", response_model=AdminVocabularyItemResponse, status_code=status.HTTP_201_CREATED)
+async def create_admin_vocabulary_item(
+    payload: AdminVocabularyCreateRequest,
+    admin_user: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a rich lexical item in DRAFT / NEEDS_REVIEW state (never auto-published)."""
+    pos = payload.part_of_speech.strip().lower()
+    if pos not in ALLOWED_PARTS_OF_SPEECH:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unsupported part_of_speech '{payload.part_of_speech}'",
+        )
+    level = payload.cefr_level.strip().upper()
+    if level not in CEFR_LEVELS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unsupported cefr_level '{payload.cefr_level}'",
+        )
+
+    existing = await db.scalar(
+        select(VocabularyItem).where(
+            and_(
+                VocabularyItem.word.ilike(payload.word.strip()),
+                VocabularyItem.part_of_speech == pos,
+            )
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Vocabulary item '{payload.word}' ({pos}) already exists",
+        )
+
+    senses_data = [s.model_dump(by_alias=True) for s in payload.senses] or [
+        {
+            "sense_id": f"{payload.word.strip().lower()}.{pos}.1",
+            "cefr_level": level,
+            "definition": payload.definition.strip(),
+            "vietnamese_meaning": payload.vietnamese_meaning.strip(),
+            "register": "neutral",
+        }
+    ]
+
+    translation_payload = build_translation_payload(
+        vietnamese_meaning=payload.vietnamese_meaning,
+        lemma=payload.lemma or payload.word.strip().lower(),
+        inflections=payload.inflections,
+        senses=senses_data,
+        examples_en=payload.examples_en,
+        examples_vi=payload.examples_vi,
+        collocations=payload.collocations,
+        common_mistakes=payload.common_mistakes,
+        synonyms=payload.synonyms,
+        antonyms=payload.antonyms,
+        memory_tip=payload.memory_tip,
+        source_attribution=payload.source_attribution,
+        license_provenance=payload.license_provenance,
+    )
+    pub_status = (
+        PUBLICATION_QUARANTINED
+        if payload.audit_status in {"CONFLICT", "BLOCKED"}
+        else PUBLICATION_DRAFT
+    )
+    tags_payload = build_tags_payload(
+        topics=payload.topic_tags,
+        qa_status="NEEDS_REVIEW",
+        publication_status=pub_status,
+        audit_status=payload.audit_status,
+        source="ADMIN_AUTHORED",
+        source_reference=payload.source_reference,
+    )
+
+    vocab = VocabularyItem(
+        word=payload.word.strip(),
+        definition=payload.definition.strip(),
+        translation=translation_payload,
+        pronunciation=payload.ipa.strip() if payload.ipa else None,
+        part_of_speech=PartOfSpeech(pos),
+        difficulty_level=DifficultyLevel(level),
+        tags=tags_payload,
+    )
+    db.add(vocab)
+    await db.commit()
+    await db.refresh(vocab)
+    await _invalidate_vocabulary_public_caches()
+    return AdminVocabularyItemResponse(**serialize_admin_vocabulary_item(vocab))
+
+
+@router.put("/admin/{vocab_id}", response_model=AdminVocabularyItemResponse)
+async def update_admin_vocabulary_item(
+    vocab_id: uuid.UUID,
+    payload: AdminVocabularyUpdateRequest,
+    admin_user: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Non-destructively update rich lexical fields on a VocabularyItem."""
+    vocab = await db.scalar(select(VocabularyItem).where(VocabularyItem.id == vocab_id))
+    if not vocab:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vocabulary item not found")
+
+    if payload.word is not None:
+        vocab.word = payload.word.strip()
+    if payload.definition is not None:
+        vocab.definition = payload.definition.strip()
+    if payload.ipa is not None:
+        vocab.pronunciation = payload.ipa.strip() or None
+    if payload.part_of_speech is not None:
+        pos = payload.part_of_speech.strip().lower()
+        if pos not in ALLOWED_PARTS_OF_SPEECH:
+            raise HTTPException(status_code=422, detail=f"Unsupported part_of_speech '{payload.part_of_speech}'")
+        vocab.part_of_speech = PartOfSpeech(pos)
+    if payload.cefr_level is not None:
+        level = payload.cefr_level.strip().upper()
+        if level not in CEFR_LEVELS:
+            raise HTTPException(status_code=422, detail=f"Unsupported cefr_level '{payload.cefr_level}'")
+        vocab.difficulty_level = DifficultyLevel(level)
+
+    senses_data = [s.model_dump(by_alias=True) for s in payload.senses] if payload.senses is not None else None
+    vocab.translation = build_translation_payload(
+        existing_translation=vocab.translation,
+        vietnamese_meaning=payload.vietnamese_meaning,
+        lemma=payload.lemma,
+        inflections=payload.inflections,
+        senses=senses_data,
+        examples_en=payload.examples_en,
+        examples_vi=payload.examples_vi,
+        collocations=payload.collocations,
+        common_mistakes=payload.common_mistakes,
+        synonyms=payload.synonyms,
+        antonyms=payload.antonyms,
+        memory_tip=payload.memory_tip,
+        source_attribution=payload.source_attribution,
+        license_provenance=payload.license_provenance,
+    )
+
+    current_meta = serialize_admin_vocabulary_item(vocab)
+    next_audit = payload.audit_status if payload.audit_status is not None else current_meta["audit_status"]
+    next_pub = (
+        PUBLICATION_QUARANTINED
+        if next_audit in {"CONFLICT", "BLOCKED"}
+        else current_meta["publication_status"]
+    )
+    next_qa = (
+        "NEEDS_REVIEW"
+        if next_audit in {"CONFLICT", "BLOCKED"}
+        else current_meta["qa_status"]
+    )
+    vocab.tags = build_tags_payload(
+        existing_tags=vocab.tags,
+        topics=payload.topic_tags,
+        qa_status=next_qa,
+        publication_status=next_pub,
+        audit_status=next_audit,
+        source_reference=payload.source_reference,
+        review_notes=payload.review_notes,
+    )
+
+    await db.commit()
+    await db.refresh(vocab)
+    await _invalidate_vocabulary_public_caches()
+    return AdminVocabularyItemResponse(**serialize_admin_vocabulary_item(vocab))
+
+
+@router.post("/admin/{vocab_id}/qa-review", response_model=AdminVocabularyQAReviewResponse)
+async def review_admin_vocabulary_item(
+    vocab_id: uuid.UUID,
+    payload: AdminVocabularyQAReviewRequest,
+    admin_user: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Explicit human Admin QA gate for approving, requesting changes, or quarantining."""
+    vocab = await db.scalar(select(VocabularyItem).where(VocabularyItem.id == vocab_id))
+    if not vocab:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vocabulary item not found")
+
+    if payload.source_attribution is not None or payload.license_provenance is not None:
+        vocab.translation = build_translation_payload(
+            existing_translation=vocab.translation,
+            source_attribution=payload.source_attribution,
+            license_provenance=payload.license_provenance,
+        )
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    reviewer_id = str(admin_user.id)
+
+    if payload.action == "approve":
+        gate = check_publish_gate(
+            vocab,
+            source_reference=payload.source_reference,
+            source_attribution=payload.source_attribution,
+            license_provenance=payload.license_provenance,
+            resolve_audit_conflict=payload.resolve_audit_conflict,
+            confirm_ai_review=payload.confirm_ai_review,
+        )
+        if not gate.can_publish:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Publish gate blocked approval: " + "; ".join(gate.blockers),
+            )
+        current_meta = serialize_admin_vocabulary_item(vocab)
+        resolved_audit = (
+            "CONFIRMED_SOURCE"
+            if (current_meta["audit_status"] == "CONFLICT" and payload.resolve_audit_conflict)
+            else (current_meta["audit_status"] or "CONFIRMED_SOURCE")
+        )
+        resolved_ref = payload.source_reference or current_meta["source_reference"]
+        if not resolved_ref and isinstance(payload.source_attribution, str):
+            resolved_ref = payload.source_attribution.strip()
+        elif not resolved_ref and isinstance(current_meta.get("source_attribution"), dict):
+            resolved_ref = str(current_meta["source_attribution"].get("primary_source") or "").strip() or None
+
+        vocab.tags = build_tags_payload(
+            existing_tags=vocab.tags,
+            qa_status="VERIFIED",
+            publication_status=PUBLICATION_PUBLISHED,
+            audit_status=resolved_audit,
+            source_reference=resolved_ref,
+            review_notes=payload.review_notes,
+            reviewed_by=reviewer_id,
+            reviewed_at=now_iso,
+        )
+        message = f"Approved and published '{vocab.word}'"
+        warnings = gate.warnings
+    elif payload.action == "request_changes":
+        vocab.tags = build_tags_payload(
+            existing_tags=vocab.tags,
+            qa_status="NEEDS_REVIEW",
+            publication_status=PUBLICATION_DRAFT,
+            source_reference=payload.source_reference,
+            review_notes=payload.review_notes,
+            reviewed_by=reviewer_id,
+            reviewed_at=now_iso,
+        )
+        message = f"Returned '{vocab.word}' to DRAFT / NEEDS_REVIEW"
+        warnings = []
+    else:  # quarantine
+        vocab.tags = build_tags_payload(
+            existing_tags=vocab.tags,
+            qa_status="NEEDS_REVIEW",
+            publication_status=PUBLICATION_QUARANTINED,
+            audit_status="BLOCKED",
+            source_reference=payload.source_reference,
+            review_notes=payload.review_notes,
+            reviewed_by=reviewer_id,
+            reviewed_at=now_iso,
+        )
+        message = f"Quarantined '{vocab.word}' (BLOCKED from learner views)"
+        warnings = []
+
+    await db.commit()
+    await db.refresh(vocab)
+    await _invalidate_vocabulary_public_caches()
+    return AdminVocabularyQAReviewResponse(
+        item=AdminVocabularyItemResponse(**serialize_admin_vocabulary_item(vocab)),
+        action=payload.action,
+        warnings=warnings,
+        message=message,
+    )
+
+
+@router.delete("/admin/{vocab_id}", response_model=MessageResponse)
+async def delete_admin_vocabulary_item(
+    vocab_id: uuid.UUID,
+    admin_user: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete a vocabulary item from Admin QA console."""
+    vocab = await db.scalar(select(VocabularyItem).where(VocabularyItem.id == vocab_id))
+    if not vocab:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vocabulary item not found")
+    word = vocab.word
+    await db.delete(vocab)
+    await db.commit()
+    await _invalidate_vocabulary_public_caches()
+    return MessageResponse(message=f"Deleted vocabulary item '{word}'")

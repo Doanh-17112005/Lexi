@@ -32,10 +32,13 @@ XP_SOURCE_CAPS = {
     "book": 25,
     "lesson": 50,
     "daily_challenge": 50,
+    "weekly_recap": 50,
 }
 # Sources where the same activity must never be awarded twice.
 # source_id is required for these to enforce idempotency via the DB partial unique index.
-REPEAT_SENSITIVE_SOURCES: frozenset[str] = frozenset({"game", "lesson", "daily_challenge"})
+REPEAT_SENSITIVE_SOURCES: frozenset[str] = frozenset(
+    {"game", "lesson", "daily_challenge", "weekly_recap"}
+)
 
 
 @dataclass(frozen=True)

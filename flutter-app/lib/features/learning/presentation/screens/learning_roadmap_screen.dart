@@ -10,6 +10,7 @@ import 'package:lexilingo_app/features/learning/presentation/providers/learning_
 import 'package:lexilingo_app/features/learning/presentation/screens/learning_session_screen.dart';
 import 'package:lexilingo_app/features/learning/presentation/widgets/roadmap_header_widget.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 
 // ─────────────────────────────────────────────────────────────
 // Layout constants
@@ -159,18 +160,43 @@ class _LearningRoadmapScreenState extends State<LearningRoadmapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final u = context.universe;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
+      backgroundColor: u.scaffoldBackground,
       body: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           image: DecorationImage(
             image: AssetImage(
-              'assets/background-roadmap/background-roadmap.png',
+              u.isChristmasWinter
+                  ? ChristmasWonderlandArtwork.roadmapWonderlandAsset
+                  : 'assets/background-roadmap/background-roadmap.png',
             ),
-            fit: BoxFit.fitHeight,
+            fit: u.isChristmasWinter ? BoxFit.cover : BoxFit.fitHeight,
             alignment: Alignment.center,
           ),
         ),
-        child: Consumer<LearningProvider>(
+        child: DecoratedBox(
+          decoration: u.isChristmasWinter
+              ? BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: isDark
+                        ? [
+                            u.canvas.withValues(alpha: 0.42),
+                            u.midnightBlue.withValues(alpha: 0.28),
+                            u.canvas.withValues(alpha: 0.38),
+                          ]
+                        : [
+                            u.snowWhite.withValues(alpha: 0.28),
+                            Colors.transparent,
+                            u.snowWhite.withValues(alpha: 0.24),
+                          ],
+                  ),
+                )
+              : const BoxDecoration(),
+          child: Consumer<LearningProvider>(
           builder: (context, provider, _) {
             if (provider.isLoadingRoadmap) {
               return LoadingScreen(message: 'learning.loadingRoadmap'.tr());
@@ -192,6 +218,7 @@ class _LearningRoadmapScreenState extends State<LearningRoadmapScreen> {
               totalH: _totalH,
             );
           },
+        ),
         ),
       ),
     );
@@ -217,6 +244,7 @@ class _ZigzagRoadmap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final u = context.universe;
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
@@ -258,6 +286,8 @@ class _ZigzagRoadmap extends StatelessWidget {
                             (i) => layouts.nodes[i].pathSolid,
                           ),
                           nodeRadius: _kNodeRadius,
+                          isChristmasWinter: u.isChristmasWinter,
+                          festiveGoldColor: u.warmGold,
                         ),
                       ),
                     ),
@@ -270,7 +300,10 @@ class _ZigzagRoadmap extends StatelessWidget {
                         height: _kBannerH,
                         child: _EntranceFade(
                           index: entry.key,
-                          child: _UnitBanner(unit: entry.value.unit),
+                          child: _UnitBanner(
+                            unit: entry.value.unit,
+                            unitIndex: entry.key,
+                          ),
                         ),
                       ),
                     // ── Lesson nodes ─────────────────────────
@@ -487,7 +520,7 @@ class _LessonNodeState extends State<_LessonNode>
                     alignment: Alignment.center,
                     children: [
                       // Main icon
-                      _nodeIcon(lesson),
+                      _nodeIcon(context, lesson),
                       // Stars badge (top-right)
                       if (lesson.isCompleted && lesson.starsEarned > 0)
                         Positioned(
@@ -531,17 +564,26 @@ class _LessonNodeState extends State<_LessonNode>
     );
   }
 
-  Widget _nodeIcon(LessonProgress lesson) {
+  Widget _nodeIcon(BuildContext context, LessonProgress lesson) {
+    final isWinter = context.universe.isChristmasWinter;
     if (lesson.isLocked) {
-      return Icon(Icons.lock_rounded, size: 26, color: AppColors.grey500);
+      return Icon(
+        isWinter ? Icons.ac_unit_rounded : Icons.lock_rounded,
+        size: 26,
+        color: AppColors.grey500,
+      );
     }
     if (lesson.isCompleted) {
-      return Icon(Icons.check_rounded, size: 34, color: AppColors.surfaceLight);
+      return Icon(
+        isWinter ? Icons.star_rounded : Icons.check_rounded,
+        size: 34,
+        color: AppColors.surfaceLight,
+      );
     }
     if (lesson.isCurrent) {
       return Icon(
-        Icons.play_arrow_rounded,
-        size: 36,
+        isWinter ? Icons.card_giftcard_rounded : Icons.play_arrow_rounded,
+        size: isWinter ? 34 : 36,
         color: AppColors.surfaceLight,
       );
     }
@@ -599,16 +641,16 @@ class _StarsBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
+          const Icon(
             Icons.star_rounded,
             size: 9,
-            color: Theme.of(context).colorScheme.surface,
+            color: Colors.white,
           ),
           Text(
             '$stars',
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 9,
-              color: Theme.of(context).colorScheme.surface,
+              color: Colors.white,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -629,6 +671,7 @@ class _CurrentLessonLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final u = context.universe;
     return TweenAnimationBuilder<double>(
       duration: const Duration(milliseconds: 600),
       tween: Tween(begin: 0.0, end: 1.0),
@@ -637,10 +680,16 @@ class _CurrentLessonLabel extends StatelessWidget {
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
-              color: color,
+              color: u.isChristmasWinter ? u.midnightBlue : color,
               borderRadius: BorderRadius.circular(14),
+              border: u.isChristmasWinter
+                  ? Border.all(
+                      color: u.warmGold.withValues(alpha: 0.65),
+                      width: 1.2,
+                    )
+                  : null,
               boxShadow: [
                 BoxShadow(
                   color: color.withValues(alpha: 0.35),
@@ -649,23 +698,44 @@ class _CurrentLessonLabel extends StatelessWidget {
                 ),
               ],
             ),
-            child: Text(
-              lesson.title,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.surface,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                height: 1.2,
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (u.isChristmasWinter) ...[
+                  const OtterMascotWidget(
+                    expression: OtterExpression.encouraging,
+                    santaCostume: true,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 5),
+                ],
+                Flexible(
+                  child: Text(
+                    lesson.title,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: u.isChristmasWinter
+                          ? u.snowWhite
+                          : Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           // Triangle pointer
           ClipPath(
             clipper: _TriangleClipper(),
-            child: Container(width: 14, height: 8, color: color),
+            child: Container(
+              width: 14,
+              height: 8,
+              color: u.isChristmasWinter ? u.midnightBlue : color,
+            ),
           ),
         ],
       ),
@@ -690,11 +760,15 @@ class _TriangleClipper extends CustomClipper<Path> {
 
 class _UnitBanner extends StatelessWidget {
   final UnitRoadmap unit;
-  const _UnitBanner({required this.unit});
+  final int unitIndex;
+  const _UnitBanner({required this.unit, this.unitIndex = 0});
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final region = ChristmasRoadmapCatalog.regionForIndex(unitIndex);
     final color = _mixWithWhite(
       _parseHex(unit.backgroundColor),
       isDark ? 0.30 : 0.14,
@@ -704,11 +778,26 @@ class _UnitBanner extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [color, color.withValues(alpha: 0.75)],
+          colors: u.isChristmasWinter
+              ? [
+                  Color.lerp(color, u.midnightBlue, 0.45)!,
+                  Color.lerp(
+                    color,
+                    u.pineGreen,
+                    0.35,
+                  )!.withValues(alpha: 0.92),
+                ]
+              : [color, color.withValues(alpha: 0.75)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
+        border: u.isChristmasWinter
+            ? Border.all(
+                color: u.warmGold.withValues(alpha: 0.42),
+                width: 1.2,
+              )
+            : null,
         boxShadow: [
           BoxShadow(
             color: color.withValues(alpha: 0.35),
@@ -725,13 +814,21 @@ class _UnitBanner extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: 18, vertical: 14),
             child: Row(
               children: [
-                // Unit number chip
+                // Unit number or Christmas region crest
                 Container(
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceLight.withValues(alpha: 0.32),
+                    color: u.isChristmasWinter
+                        ? u.warmGold.withValues(alpha: 0.24)
+                        : AppColors.surfaceLight.withValues(alpha: 0.32),
                     borderRadius: BorderRadius.circular(12),
+                    border: u.isChristmasWinter
+                        ? Border.all(
+                            color: u.warmGold.withValues(alpha: 0.60),
+                            width: 1.2,
+                          )
+                        : null,
                   ),
                   child: Center(
                     child: Text(
@@ -739,7 +836,9 @@ class _UnitBanner extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
-                        color: AppColors.textDark,
+                        color: u.isChristmasWinter
+                            ? u.snowWhite
+                            : AppColors.textDark,
                       ),
                     ),
                   ),
@@ -751,26 +850,47 @@ class _UnitBanner extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      if (u.isChristmasWinter) ...[
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(region.icon, size: 13, color: u.warmGold),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                region.localizedName(isVi),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: u.warmGold,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 1),
+                      ],
                       Text(
                         unit.title,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
-                          color: Theme.of(context).colorScheme.surface,
+                          color: Colors.white,
                           height: 1.2,
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                       if (unit.description != null) ...[
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Text(
                           unit.description!,
                           style: TextStyle(
                             fontSize: 11,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.surface.withValues(alpha: 0.8),
+                            color: Colors.white.withValues(alpha: 0.88),
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -804,23 +924,21 @@ class _UnitProgressRing extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           TweenAnimationBuilder<double>(
-            duration: Duration(milliseconds: 900),
+            duration: const Duration(milliseconds: 900),
             tween: Tween(begin: 0, end: pct),
             curve: Curves.easeOutCubic,
             builder: (_, v, __) => CircularProgressIndicator(
               value: v,
               strokeWidth: 5,
-              backgroundColor: Theme.of(
-                context,
-              ).colorScheme.surface.withValues(alpha: 0.25),
+              backgroundColor: Colors.white.withValues(alpha: 0.28),
               valueColor: const AlwaysStoppedAnimation(Colors.white),
               strokeCap: StrokeCap.round,
             ),
           ),
           Text(
             '${unit.completedLessons}/${unit.totalLessons}',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.surface,
+            style: const TextStyle(
+              color: Colors.white,
               fontSize: 11,
               fontWeight: FontWeight.bold,
             ),

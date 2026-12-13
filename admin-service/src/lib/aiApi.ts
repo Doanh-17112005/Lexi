@@ -27,7 +27,7 @@ export type MonitoringDashboard = {
 };
 
 export const getMonitoringDashboard = async () => {
-  return apiFetch<MonitoringDashboard>(`${ENV.aiUrl}/ai/monitoring/dashboard`);
+  return apiFetch<MonitoringDashboard>(`${ENV.backendUrl}/admin/ai-proxy/monitoring/dashboard`);
 };
 
 // ─── Backend monitoring ───────────────────────────────────────────────────────

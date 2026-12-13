@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:lexilingo_app/core/widgets/app_back_button.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/news_entities.dart';
@@ -52,8 +53,12 @@ class _NewsListScreenState extends State<NewsListScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
 
     return Scaffold(
+      backgroundColor: isWinter ? Colors.transparent : null,
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () =>
@@ -66,6 +71,32 @@ class _NewsListScreenState extends State<NewsListScreen> {
                 floating: true,
                 delegate: _NewsFloatingHeader(),
               ),
+
+              if (isWinter)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                    child: ChristmasFeatureCard(
+                      icon: Icons.newspaper_rounded,
+                      badgeLabel: isVi ? 'Tin tức mùa đông' : 'Winter Newsroom',
+                      title: isVi
+                          ? 'Đọc báo song ngữ cùng Lexi'
+                          : 'Daily News Digest with Lexi',
+                      subtitle: isVi
+                          ? 'Cập nhật tin tức tiếng Anh theo cấp độ CEFR và làm quiz nhanh.'
+                          : 'Explore CEFR-graded articles and unlock a quick comprehension quiz.',
+                      accentColor: u.isChristmasWinter ? u.teal : u.pineGreen,
+                      containerColor: u.isChristmasWinter
+                          ? u.tealContainer
+                          : u.pineGreenContainer,
+                      trailing: const OtterMascotWidget(
+                        expression: OtterExpression.thinking,
+                        santaCostume: true,
+                        size: 44,
+                      ),
+                    ),
+                  ),
+                ),
 
               // ── Category Tabs ──
               SliverToBoxAdapter(
@@ -114,6 +145,15 @@ class _NewsListScreenState extends State<NewsListScreen> {
                   }
 
                   if (provider.articles.isEmpty) {
+                    if (isWinter) {
+                      return SliverFillRemaining(
+                        child: WinterEmptyState(
+                          title: 'news.noArticles'.tr(),
+                          mascotExpression: OtterExpression.thinking,
+                          santaCostume: true,
+                        ),
+                      );
+                    }
                     return SliverFillRemaining(
                       child: Center(
                         child: Column(

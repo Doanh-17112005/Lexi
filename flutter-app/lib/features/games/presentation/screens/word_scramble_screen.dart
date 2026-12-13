@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/gamification/domain/entities/shop_item.dart';
 import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
 import 'package:lexilingo_app/features/games/presentation/providers/games_provider.dart';
@@ -29,7 +30,22 @@ const _wordScramblePowerUps = [
 /// Features interactive letter slots, hints, step-by-step navigation,
 /// and comprehensive vocabulary explanations.
 class WordScrambleScreen extends StatefulWidget {
-  const WordScrambleScreen({super.key});
+  final String mode;
+  final String? sourceSessionId;
+  final List<String>? wordIds;
+  final String? level;
+  final String? topic;
+  final String? difficulty;
+
+  const WordScrambleScreen({
+    super.key,
+    this.mode = 'new',
+    this.sourceSessionId,
+    this.wordIds,
+    this.level,
+    this.topic,
+    this.difficulty,
+  });
 
   @override
   State<WordScrambleScreen> createState() => _WordScrambleScreenState();
@@ -69,10 +85,61 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
       duration: const Duration(seconds: 2),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<GamesProvider>().loadWordScramble().then((_) {
-        if (mounted) _loadCurrentWord();
-      });
+      _loadGame();
     });
+  }
+
+  Future<void> _loadGame({
+    String? overrideLevel,
+    String? overrideDifficulty,
+    String? overrideTopic,
+    String? overrideMode,
+  }) async {
+    await context.read<GamesProvider>().loadWordScramble(
+      mode: overrideMode ?? widget.mode,
+      sourceSessionId: overrideMode == 'new' ? null : widget.sourceSessionId,
+      wordIds: overrideMode == 'new' ? null : widget.wordIds,
+      level: overrideLevel ?? widget.level,
+      topic: overrideTopic ?? widget.topic,
+      difficulty: overrideDifficulty ?? widget.difficulty,
+      forceNew:
+          overrideLevel != null ||
+          overrideDifficulty != null ||
+          overrideTopic != null ||
+          overrideMode != null,
+    );
+    if (mounted) _loadCurrentWord();
+  }
+
+  Future<void> _switchMode() async {
+    if (_isFinishing) return;
+    final provider = context.read<GamesProvider>();
+    final selection = await showGameModeSwitcherSheet(
+      context,
+      gameType: GameType.wordScramble,
+      currentLevel: provider.selectedLevel,
+      currentDifficulty: provider.selectedDifficulty,
+      currentTopic: provider.selectedTopic ?? widget.topic,
+    );
+    if (selection == null || !mounted) return;
+    _timer?.cancel();
+    setState(() {
+      _currentWordIndex = 0;
+      _correctCount = 0;
+      _gameLoaded = false;
+      _wordAnswered = false;
+      _restoredSession = false;
+      _submittedAnswers.clear();
+      _answeredIndices.clear();
+      _wordSolved.clear();
+      _explanations.clear();
+    });
+    await _loadGame(
+      overrideLevel: selection.level,
+      overrideDifficulty: selection.difficulty,
+      overrideTopic: selection.topic,
+      overrideMode: 'new',
+    );
   }
 
   @override
@@ -91,17 +158,18 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
     if (_answeredIndices.contains(_currentWordIndex)) {
       _timer?.cancel();
       final word = game.words[_currentWordIndex];
-      final targetLetters = word.word.toUpperCase().split('');
       final solved = _wordSolved[_currentWordIndex] ?? false;
+      final submitted = _submittedAnswers[word.wordId] ?? '';
       setState(() {
         _gameLoaded = true;
         _wordAnswered = true;
         _showHint = true;
         _translationReveal = word.vietnameseTranslation;
-        _answerSlots = targetLetters;
-        _slotCorrect = List<bool>.filled(targetLetters.length, solved);
-        _slotWrong = List<bool>.filled(targetLetters.length, !solved);
-        _poolLetters = List<String>.filled(targetLetters.length, '');
+        _applyAnsweredSlots(
+          submitted: submitted,
+          targetWord: word.word,
+          isCorrect: solved,
+        );
       });
     } else {
       _initWord();
@@ -177,6 +245,41 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
     }
   }
 
+  void _applyAnsweredSlots({
+    required String submitted,
+    required String targetWord,
+    required bool isCorrect,
+  }) {
+    final targetLetters = targetWord.trim().toUpperCase().split('');
+    final submittedLetters = submitted.trim().toUpperCase().split('');
+    _poolLetters = List<String>.filled(targetLetters.length, '');
+    if (submittedLetters.isEmpty) {
+      _answerSlots = List<String?>.filled(targetLetters.length, null);
+      _slotCorrect = List<bool>.filled(targetLetters.length, false);
+      _slotWrong = List<bool>.filled(targetLetters.length, false);
+      return;
+    }
+
+    _answerSlots = List<String?>.generate(
+      targetLetters.length,
+      (i) => i < submittedLetters.length ? submittedLetters[i] : null,
+    );
+    if (isCorrect) {
+      _slotCorrect = List<bool>.filled(targetLetters.length, true);
+      _slotWrong = List<bool>.filled(targetLetters.length, false);
+      return;
+    }
+
+    _slotCorrect = List<bool>.generate(
+      targetLetters.length,
+      (i) => i < submittedLetters.length && submittedLetters[i] == targetLetters[i],
+    );
+    _slotWrong = List<bool>.generate(
+      targetLetters.length,
+      (i) => i >= submittedLetters.length || submittedLetters[i] != targetLetters[i],
+    );
+  }
+
   void _revealLetter(ScrambleWord word) {
     final correctLetters = word.word.toUpperCase().split('');
     final emptySlot = _answerSlots.indexWhere((s) => s == null);
@@ -188,7 +291,6 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
       _poolLetters[poolIdx] = '';
       _answerSlots[emptySlot] = neededLetter;
     });
-    _checkAnswer();
   }
 
   void _startTimer(int seconds) {
@@ -217,7 +319,6 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
       _poolLetters[index] = '';
       _answerSlots[slotIdx] = letter;
     });
-    _checkAnswer();
   }
 
   void _tapSlot(int index) {
@@ -235,14 +336,28 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
     });
   }
 
+  void _clearAnswerSlots() {
+    if (_wordAnswered || _answeredIndices.contains(_currentWordIndex)) return;
+    final game = context.read<GamesProvider>().wordScramble;
+    if (game == null || _currentWordIndex >= game.words.length) return;
+    final word = game.words[_currentWordIndex];
+    setState(() {
+      _answerSlots = List<String?>.filled(word.word.length, null);
+      _slotCorrect = List<bool>.filled(word.word.length, false);
+      _slotWrong = List<bool>.filled(word.word.length, false);
+      _poolLetters = List<String>.from(word.shuffledLetters);
+    });
+  }
+
   void _checkAnswer() {
+    if (_wordAnswered || _answeredIndices.contains(_currentWordIndex)) return;
     if (_answerSlots.any((s) => s == null)) return;
     final provider = context.read<GamesProvider>();
     final game = provider.wordScramble;
     if (game == null) return;
     final word = game.words[_currentWordIndex];
-    final answer = _answerSlots.join().toLowerCase();
-    final correct = word.word.toLowerCase();
+    final answer = _answerSlots.map((s) => s ?? '').join().trim().toLowerCase();
+    final correct = word.word.trim().toLowerCase();
 
     final isCorrect = answer == correct;
     _timer?.cancel();
@@ -254,16 +369,25 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
     _explanations[_currentWordIndex] = GameExplanation(
       summary:
           '${'games.correctAnswer'.tr()}: ${word.word} (${word.ipaPronunciation ?? ''}) - ${word.vietnameseTranslation ?? word.definition}',
+      correctAnswer: word.word,
       rule: word.definition,
+      whyCorrect: word.definition,
+      vietnameseTranslation: word.vietnameseTranslation ?? '',
+      vietnameseMeaning: word.vietnameseTranslation ?? '',
+      ipa: word.ipaPronunciation ?? '',
+      cefrLevel: word.cefrLevel,
       example: word.exampleSentence ?? word.hint,
+      bilingualExamples: (word.exampleSentence ?? '').isNotEmpty
+          ? [GameExampleItem(en: word.exampleSentence!)]
+          : const [],
     );
 
-    final targetLetters = word.word.toUpperCase().split('');
     setState(() {
-      _answerSlots = targetLetters;
-      _poolLetters = List<String>.filled(targetLetters.length, '');
-      _slotCorrect = List<bool>.filled(targetLetters.length, isCorrect);
-      _slotWrong = List<bool>.filled(targetLetters.length, !isCorrect);
+      _applyAnsweredSlots(
+        submitted: answer,
+        targetWord: word.word,
+        isCorrect: isCorrect,
+      );
       _wordAnswered = true;
       _xpPopup = isCorrect ? '+${word.xpValue * _scoreMultiplier} XP' : null;
     });
@@ -306,17 +430,27 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
     final explanation = GameExplanation(
       summary:
           '${'games.correctAnswer'.tr()}: ${word.word} (${word.ipaPronunciation ?? ''}) - ${word.vietnameseTranslation ?? word.definition}',
+      correctAnswer: word.word,
       rule: word.definition,
+      whyCorrect: word.definition,
+      vietnameseTranslation: word.vietnameseTranslation ?? '',
+      vietnameseMeaning: word.vietnameseTranslation ?? '',
+      ipa: word.ipaPronunciation ?? '',
+      cefrLevel: word.cefrLevel,
       example: word.exampleSentence ?? word.hint,
+      bilingualExamples: (word.exampleSentence ?? '').isNotEmpty
+          ? [GameExampleItem(en: word.exampleSentence!)]
+          : const [],
     );
     _explanations[_currentWordIndex] = explanation;
 
-    final targetLetters = word.word.toUpperCase().split('');
     setState(() {
       _wordAnswered = true;
-      _answerSlots = targetLetters;
-      _slotCorrect = List<bool>.filled(targetLetters.length, false);
-      _slotWrong = List<bool>.filled(targetLetters.length, true);
+      _applyAnsweredSlots(
+        submitted: '',
+        targetWord: word.word,
+        isCorrect: false,
+      );
     });
 
     _persistAnswer(game.sessionId, word.wordId, '', _currentWordIndex);
@@ -333,12 +467,14 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
       _isSavingAnswer = true;
       _answerSaveError = null;
     });
-    final feedback = await context.read<GamesProvider>().saveAnswer(
+    final provider = context.read<GamesProvider>();
+    final feedback = await provider.saveAnswer(
       sessionId: sessionId,
       itemId: itemId,
       answer: answer,
     );
     if (!mounted) return;
+    final game = provider.wordScramble;
     setState(() {
       _isSavingAnswer = false;
       if (feedback == null) {
@@ -351,6 +487,15 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
       }
       _wordSolved[wordIndex] = feedback.isCorrect;
       _explanations[wordIndex] = feedback.explanation;
+      if (game != null &&
+          wordIndex == _currentWordIndex &&
+          wordIndex < game.words.length) {
+        _applyAnsweredSlots(
+          submitted: _submittedAnswers[itemId] ?? answer,
+          targetWord: game.words[wordIndex].word,
+          isCorrect: feedback.isCorrect,
+        );
+      }
       _answerSaveError = null;
     });
   }
@@ -421,15 +566,57 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
       ],
     );
     if (!mounted) return;
+    final words = game?.words ?? <ScrambleWord>[];
+    final encountered = <GameEncounterWord>[];
+    final reviewList = <GameEncounterWord>[];
+    final missedIds = <String>[];
+    for (var i = 0; i < words.length; i++) {
+      final w = words[i];
+      final ok = _wordSolved[i] ?? false;
+      final flagged = provider.isFlaggedForReview(w.wordId);
+      final needsReview = !ok || flagged;
+      final item = GameEncounterWord(
+        id: w.wordId,
+        word: w.word,
+        vietnameseTranslation: w.vietnameseTranslation,
+        cefrLevel: w.cefrLevel,
+        definition: w.definition,
+        ipaPronunciation: w.ipaPronunciation,
+        isCorrect: ok,
+        needsReview: needsReview,
+      );
+      encountered.add(item);
+      if (needsReview) {
+        reviewList.add(item);
+        if (w.wordId.isNotEmpty) missedIds.add(w.wordId);
+      }
+    }
     final result = GameResult(
       gameType: GameType.wordScramble,
-      cefrLevel: provider.selectedLevel,
+      cefrLevel: game?.cefrLevel ?? provider.selectedLevel,
       score: _correctCount,
-      totalQuestions: game?.words.length ?? 0,
+      totalQuestions: words.length,
       correctAnswers: _correctCount,
       xpEarned: xpResult?.xpAwarded ?? 0,
+      gemsEarned: xpResult?.gemsAwarded ?? 0,
       durationSeconds: 0,
       xpResult: xpResult,
+      sessionId: game?.sessionId,
+      roundMode: xpResult?.roundMode ?? game?.roundMode ?? widget.mode,
+      topic: widget.topic,
+      encounteredWords:
+          (xpResult?.encounteredWords.isNotEmpty ?? false)
+              ? xpResult!.encounteredWords
+              : encountered,
+      reviewWords:
+          (xpResult?.reviewWords.isNotEmpty ?? false)
+              ? xpResult!.reviewWords
+              : reviewList,
+      missedWordIds: missedIds,
+      allWordIds: words
+          .map((w) => w.wordId)
+          .where((id) => id.isNotEmpty)
+          .toList(),
     );
     Navigator.pushReplacement(
       context,
@@ -437,7 +624,63 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
         builder: (_) => GameResultScreen(
           result: result,
           xpResult: xpResult,
-          onPlayAgain: () {},
+          screenBuilder: (
+            gameType, {
+            mode = 'new',
+            sourceSessionId,
+            wordIds,
+            level,
+            topic,
+            variant,
+            difficulty,
+          }) =>
+              GameResultScreen.buildGameScreen(
+                gameType,
+                mode: mode,
+                sourceSessionId: sourceSessionId,
+                wordIds: wordIds,
+                level: level,
+                topic: topic,
+                variant: variant,
+                difficulty: difficulty,
+              ) ??
+              WordScrambleScreen(
+                mode: mode,
+                sourceSessionId: sourceSessionId,
+                wordIds: wordIds,
+                level: level,
+                topic: topic,
+              ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLetterSlotTile({
+    Key? key,
+    required String letter,
+    required Color backgroundColor,
+    required Color borderColor,
+    required Color textColor,
+  }) {
+    return AnimatedContainer(
+      key: key,
+      duration: const Duration(milliseconds: 150),
+      width: 42,
+      height: 48,
+      margin: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderColor, width: 1.5),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        letter,
+        style: TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: 18,
+          color: textColor,
         ),
       ),
     );
@@ -464,19 +707,13 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
               if (provider.error != null) {
                 return GameLoadState(
                   message: 'games.loadFailed'.tr(),
-                  onRetry: () async {
-                    await provider.loadWordScramble();
-                    if (mounted) _loadCurrentWord();
-                  },
+                  onRetry: _loadGame,
                 );
               }
               if (game == null || game.words.isEmpty) {
                 return GameLoadState(
                   message: 'games.emptyGame'.tr(),
-                  onRetry: () async {
-                    await provider.loadWordScramble();
-                    if (mounted) _loadCurrentWord();
-                  },
+                  onRetry: _loadGame,
                 );
               }
               if (!_gameLoaded) {
@@ -497,23 +734,45 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
                     example: word.exampleSentence ?? word.hint,
                   );
 
-              return Scaffold(
+              final u = context.universe;
+              final isWinter = u.isChristmasWinter;
+              return ChristmasGameArenaWrapper(
+            child: Scaffold(
+                backgroundColor: isWinter ? Colors.transparent : null,
                 appBar: AppBar(
-                  backgroundColor: Theme.of(context).colorScheme.surface,
+                  backgroundColor: isWinter
+                      ? u.headerGlassSurface
+                      : Theme.of(context).colorScheme.surface,
                   elevation: 0,
-                  title: Text(
-                    'wordScramble.wordProgress'.tr(
-                      namedArgs: {
-                        'current': '${_currentWordIndex + 1}',
-                        'total': '${game.words.length}',
-                      },
-                    ),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
+                  title: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isWinter) ...[
+                        Icon(Icons.ac_unit_rounded, size: 16, color: u.teal),
+                        const SizedBox(width: 6),
+                      ],
+                      Text(
+                        'wordScramble.wordProgress'.tr(
+                          namedArgs: {
+                            'current': '${_currentWordIndex + 1}',
+                            'total': '${game.words.length}',
+                          },
+                        ),
+                        style: TextStyle(
+                          color: isWinter
+                              ? u.textPrimary
+                              : Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
+                    ],
                   ),
                   centerTitle: true,
                   actions: [
+                    IconButton(
+                      icon: const Icon(Icons.tune_rounded),
+                      tooltip: 'Đổi chế độ',
+                      onPressed: _switchMode,
+                    ),
                     if (!isWordAnswered)
                       Padding(
                         padding: const EdgeInsets.only(right: 12),
@@ -545,6 +804,10 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
                         ),
                         child: Column(
                           children: [
+                            GamePoolNoticeBanner(
+                              poolMeta: game.poolMetadata,
+                              onSwitchMode: _switchMode,
+                            ),
                             GamePowerUpTray(
                               availableTypes: _wordScramblePowerUps,
                               enabled: !isWordAnswered,
@@ -563,65 +826,88 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
                                 ),
                               ),
                             const SizedBox(height: 16),
-                            // Answer slots
-                            Text(
-                              'wordScramble.yourAnswerLabel'.tr(),
-                              style: TextStyle(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
-                                fontSize: 13,
+                            if (!isWordAnswered ||
+                                (_submittedAnswers[word.wordId] ?? '')
+                                    .trim()
+                                    .isNotEmpty) ...[
+                              Text(
+                                'wordScramble.yourAnswerLabel'.tr(),
+                                style: TextStyle(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                  fontSize: 13,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              alignment: WrapAlignment.center,
-                              children: List.generate(_answerSlots.length, (i) {
-                                return GestureDetector(
-                                  onTap: isWordAnswered
-                                      ? null
-                                      : () => _tapSlot(i),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 150),
-                                    width: 42,
-                                    height: 48,
-                                    margin: const EdgeInsets.all(4),
-                                    decoration: BoxDecoration(
-                                      color: _slotCorrect[i]
-                                          ? AppColors.greenSuccess
-                                          : _slotWrong[i]
-                                          ? AppColors.errorDark
-                                          : Theme.of(
-                                              context,
-                                            ).colorScheme.surface,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: _answerSlots[i] != null
-                                            ? AppColors.primary
-                                            : Theme.of(
-                                                context,
-                                              ).colorScheme.outlineVariant,
-                                        width: 1.5,
-                                      ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                children: List.generate(_answerSlots.length, (i) {
+                                  final slotColor = _slotCorrect[i]
+                                      ? AppColors.greenSuccess
+                                      : _slotWrong[i]
+                                      ? AppColors.errorDark
+                                      : Theme.of(context).colorScheme.surface;
+                                  final borderColor = _slotCorrect[i]
+                                      ? AppColors.greenSuccess
+                                      : _slotWrong[i]
+                                      ? AppColors.errorDark
+                                      : _answerSlots[i] != null
+                                      ? AppColors.primary
+                                      : Theme.of(
+                                          context,
+                                        ).colorScheme.outlineVariant;
+                                  final textColor =
+                                      (_slotCorrect[i] || _slotWrong[i])
+                                      ? Colors.white
+                                      : Theme.of(context).colorScheme.onSurface;
+                                  return GestureDetector(
+                                    onTap: isWordAnswered
+                                        ? null
+                                        : () => _tapSlot(i),
+                                    child: _buildLetterSlotTile(
+                                      key: Key('word_scramble_slot_$i'),
+                                      letter: _answerSlots[i]?.toUpperCase() ?? '',
+                                      backgroundColor: slotColor,
+                                      borderColor: borderColor,
+                                      textColor: textColor,
                                     ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      _answerSlots[i]?.toUpperCase() ?? '',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 18,
-                                        color:
-                                            (_slotCorrect[i] || _slotWrong[i])
-                                            ? Colors.white
-                                            : Theme.of(
-                                                context,
-                                              ).colorScheme.onSurface,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }),
-                            ),
+                                  );
+                                }),
+                              ),
+                            ],
+                            if (isWordAnswered && !isCorrect) ...[
+                              const SizedBox(height: 12),
+                              Text(
+                                '${'games.correctAnswer'.tr()}:',
+                                style: TextStyle(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                children: () {
+                                  final targetLetters = word.word
+                                      .trim()
+                                      .toUpperCase()
+                                      .split('');
+                                  return List.generate(targetLetters.length, (i) {
+                                    return _buildLetterSlotTile(
+                                      key: Key('word_scramble_correct_slot_$i'),
+                                      letter: targetLetters[i],
+                                      backgroundColor: AppColors.greenSuccess,
+                                      borderColor: AppColors.greenSuccess,
+                                      textColor: Colors.white,
+                                    );
+                                  });
+                                }(),
+                              ),
+                            ],
                             const SizedBox(height: 16),
                             // Letter pool (only active if unanswered)
                             if (!isWordAnswered) ...[
@@ -654,11 +940,48 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
                                   );
                                 }),
                               ),
-                              const SizedBox(height: 12),
-                              // Hint & Skip row
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                              const SizedBox(height: 14),
+                              FilledButton.icon(
+                                key: const Key('word_scramble_check_button'),
+                                onPressed: _answerSlots.every((s) => s != null)
+                                    ? _checkAnswer
+                                    : null,
+                                icon: const Icon(Icons.check_rounded, size: 18),
+                                label: Text('lesson.checkAnswer'.tr()),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.primary,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 24,
+                                    vertical: 12,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              // Clear, Hint & Skip row (wrapped for narrow viewports)
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                spacing: 10,
+                                runSpacing: 8,
                                 children: [
+                                  OutlinedButton.icon(
+                                    key: const Key('word_scramble_clear_button'),
+                                    onPressed:
+                                        _answerSlots.any((s) => s != null)
+                                        ? _clearAnswerSlots
+                                        : null,
+                                    icon: const Icon(
+                                      Icons.backspace_outlined,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      Localizations.localeOf(
+                                        context,
+                                      ).languageCode.startsWith('vi')
+                                          ? 'Xóa lại'
+                                          : 'Clear',
+                                    ),
+                                  ),
                                   OutlinedButton.icon(
                                     onPressed: () =>
                                         setState(() => _showHint = !_showHint),
@@ -674,12 +997,11 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
                                       foregroundColor: AppColors.primary,
                                     ),
                                   ),
-                                  const SizedBox(width: 12),
                                   TextButton(
                                     onPressed: _skipWord,
                                     child: Text(
                                       'wordScramble.skipButton'.tr(),
-                                      style: TextStyle(
+                                      style: const TextStyle(
                                         color: AppColors.primary,
                                       ),
                                     ),
@@ -699,6 +1021,36 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
                                 fallbackRule: word.definition,
                                 fallbackExample:
                                     word.exampleSentence ?? word.hint,
+                                isSavedToNotebook: provider.isSavedInNotebook(
+                                  word.wordId,
+                                ),
+                                isFlaggedForReview: provider.isFlaggedForReview(
+                                  word.wordId,
+                                ),
+                                alsoSavesVocabulary: true,
+                                onSaveToNotebook: () {
+                                  provider.saveToNotebook(
+                                    itemId: word.wordId,
+                                    gameType: GameType.wordScramble,
+                                    question: word.definition.isNotEmpty
+                                        ? word.definition
+                                        : word.hint,
+                                    selectedAnswer:
+                                        _submittedAnswers[word.wordId] ?? '',
+                                    correctAnswer: word.word,
+                                    explanation: explanation.summary.isNotEmpty
+                                        ? explanation.summary
+                                        : word.definition,
+                                    vocabularyWord: word.word,
+                                    vocabularyDefinition: word.definition,
+                                    vocabularyTranslation:
+                                        word.vietnameseTranslation,
+                                    difficultyLevel: word.cefrLevel,
+                                  );
+                                },
+                                onToggleReviewFlag: () {
+                                  provider.toggleReviewFlag(word.wordId);
+                                },
                               ),
                               GameAnswerSaveStatus(
                                 isSaving: _isSavingAnswer,
@@ -730,7 +1082,8 @@ class _WordScrambleScreenState extends State<WordScrambleScreen> {
                     ),
                   ],
                 ),
-              );
+              ),
+          );
             },
           ),
           ConfettiWidget(
@@ -820,9 +1173,118 @@ class _HintCard extends StatelessWidget {
   final bool showHint;
   const _HintCard({required this.word, required this.showHint});
 
+  static const Map<String, String> _topicLabelsVi = {
+    'daily': 'Đời sống hằng ngày',
+    'general': 'Tổng quát',
+    'travel': 'Du lịch',
+    'business': 'Công việc',
+    'science': 'Khoa học',
+    'technology': 'Công nghệ',
+    'nature': 'Thiên nhiên',
+    'education': 'Giáo dục',
+    'health': 'Sức khỏe',
+    'history': 'Lịch sử',
+    'people': 'Con người',
+    'society': 'Xã hội',
+    'adjectives': 'Tính từ',
+    'verbs': 'Động từ',
+  };
+
+  static const Map<String, String> _posLabelsVi = {
+    'noun': 'Danh từ',
+    'verb': 'Động từ',
+    'adjective': 'Tính từ',
+    'adj': 'Tính từ',
+    'adverb': 'Trạng từ',
+    'adv': 'Trạng từ',
+    'preposition': 'Giới từ',
+    'prep': 'Giới từ',
+    'pronoun': 'Đại từ',
+    'conjunction': 'Liên từ',
+    'interjection': 'Thán từ',
+    'determiner': 'Hạn định từ',
+  };
+
+  String? _maskWordInExample(String? exampleSentence, String targetWord) {
+    final ex = (exampleSentence ?? '').trim();
+    final w = targetWord.trim();
+    if (ex.isEmpty || w.isEmpty) return null;
+    final escaped = RegExp.escape(w);
+    final stems = <String>[escaped];
+    if (w.toLowerCase().endsWith('y') && w.length >= 3) {
+      stems.add('${RegExp.escape(w.substring(0, w.length - 1))}(?:ies|ied|ier|iest)');
+    }
+    final pattern = RegExp(
+      '\\b(?:${stems.join('|')})(?:s|es|ed|ing|d|er|est)?\\b',
+      caseSensitive: false,
+    );
+    final masked = ex.replaceAll(pattern, '____');
+    return masked.contains('____') ? masked : null;
+  }
+
+  String _cleanClue(ScrambleWord word, bool isVi) {
+    final raw = word.hint.trim();
+    final maskedEx = _maskWordInExample(word.exampleSentence, word.word);
+    final match = RegExp(
+      r'^\s*([A-Za-z][A-Za-z\s/-]*?)\s*\(([^)]+)\)\s*-\s*(.+?)\s*$',
+    ).firstMatch(raw);
+    final catRaw = (match?.group(2) ?? '').trim();
+    final catKey = catRaw.toLowerCase();
+    final topic = isVi
+        ? (_topicLabelsVi[catKey] ?? catRaw)
+        : catRaw;
+
+    String? posPart;
+    if (match != null) {
+      final posRaw = match.group(1)!.trim();
+      final posLabel = isVi
+          ? (_posLabelsVi[posRaw.toLowerCase()] ?? posRaw)
+          : posRaw;
+      posPart = isVi ? 'Loại từ: $posLabel' : 'Part of speech: $posLabel';
+    }
+
+    if (showHint) {
+      final extra = <String>[
+        if (posPart != null) posPart,
+        if (topic.trim().isNotEmpty)
+          (isVi ? 'Chủ đề: $topic' : 'Topic: $topic'),
+      ].join(' · ');
+      if (maskedEx != null) {
+        return extra.isNotEmpty
+            ? '$extra\n${isVi ? 'Ngữ cảnh' : 'Context'}: "$maskedEx"'
+            : '${isVi ? 'Ngữ cảnh' : 'Context'}: "$maskedEx"';
+      }
+      if (raw.contains(' — Ngữ cảnh:') || raw.contains('Loại từ:')) {
+        return raw;
+      }
+      if (word.definition.trim().isNotEmpty) {
+        return extra.isNotEmpty
+            ? '${word.definition.trim()}\n$extra'
+            : word.definition.trim();
+      }
+      return extra;
+    }
+
+    if (word.definition.trim().isNotEmpty) {
+      return word.definition.trim();
+    }
+    if (raw.isNotEmpty && match == null) {
+      final viNorm = (word.vietnameseTranslation ?? '').trim().toLowerCase();
+      if (raw.toLowerCase() != viNorm) return raw;
+    }
+    if (maskedEx != null) {
+      return isVi ? 'Ngữ cảnh: "$maskedEx"' : 'Context: "$maskedEx"';
+    }
+    final fallbackTopic = topic.trim().isNotEmpty ? topic : word.cefrLevel;
+    return isVi
+        ? '${posPart ?? 'Từ vựng'} · Chủ đề: $fallbackTopic'
+        : '${posPart ?? 'Vocabulary'} · Topic: $fallbackTopic';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final hint = showHint ? word.definition : word.hint;
+    final isVi = context.locale.languageCode.startsWith('vi');
+    final hintText = _cleanClue(word, isVi);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -845,7 +1307,7 @@ class _HintCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            hint,
+            hintText,
             style: TextStyle(
               fontSize: 14,
               color: Theme.of(context).colorScheme.onSurface,

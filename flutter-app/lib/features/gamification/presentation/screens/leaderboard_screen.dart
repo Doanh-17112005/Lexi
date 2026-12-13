@@ -2,6 +2,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/illustrated/lexi_illustrated_widgets.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/core/widgets/widgets.dart';
 import 'package:lexilingo_app/features/gamification/domain/entities/leaderboard_entry.dart';
 import 'package:lexilingo_app/features/gamification/presentation/providers/gamification_provider.dart';
@@ -130,7 +132,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = AppColorRoles.primary(isDark);
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
+    final primaryColor = isWinter ? u.teal : AppColorRoles.primary(isDark);
     return Consumer<GamificationProvider>(
       builder: (context, provider, child) {
         final isMaster = provider.selectedLeague.toLowerCase() == 'master';
@@ -145,7 +149,12 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
               : const Duration(milliseconds: 300),
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: isMaster
+              colors: isWinter
+                  ? [
+                      u.midnightBlue.withValues(alpha: isDark ? 0.45 : 0.12),
+                      Colors.transparent,
+                    ]
+                  : isMaster
                   ? [
                       AppColors.masterGradient[0].withValues(alpha: 0.35),
                       AppColors.masterGradient[1].withValues(alpha: 0.25),
@@ -157,7 +166,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                       ).withValues(alpha: 0.25),
                       Theme.of(context).scaffoldBackgroundColor,
                     ],
-              stops: isMaster ? const [0.0, 0.4, 0.9] : const [0.0, 0.8],
+              stops: isMaster && !isWinter
+                  ? const [0.0, 0.4, 0.9]
+                  : const [0.0, 0.8],
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
             ),
@@ -168,9 +179,25 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
               backgroundColor: Colors.transparent,
               elevation: 0,
               scrolledUnderElevation: 0,
-              title: Text(
-                'leaderboard.title'.tr(),
-                style: const TextStyle(fontWeight: FontWeight.bold),
+              title: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isWinter) ...[
+                    const OtterMascotWidget(
+                      expression: OtterExpression.encouraging,
+                      santaCostume: true,
+                      size: 28,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      'leaderboard.title'.tr(),
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
               ),
               centerTitle: true,
               actions: [
@@ -182,118 +209,236 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                 ),
               ],
             ),
-            body: Column(
-              children: [
-                if (showLeagueCard)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    child: provider.leagueStatus == null
-                        ? const _LeagueCardSkeleton()
-                        : LeagueCard(
-                            status: provider.leagueStatus!,
-                            selectedEntry: _selectedLeaderboardEntry,
-                            onTap: () {
-                              if (_selectedLeaderboardEntry != null) {
-                                // Deselect and revert to current user's card
-                                setState(() {
-                                  _selectedLeaderboardEntry = null;
-                                });
-                                return;
-                              }
-                              // Jump to user's league tab
-                              final index = _leagues.indexOf(
-                                provider.leagueStatus!.league.toLowerCase(),
-                              );
-                              if (index >= 0) {
-                                _tabController.animateTo(index);
-                              }
-                            },
-                          ),
-                  ),
-                TabBar(
-                  controller: _tabController,
-                  isScrollable: true,
-                  labelColor: primaryColor,
-                  unselectedLabelColor: Theme.of(
-                    context,
-                  ).colorScheme.onSurfaceVariant,
-                  indicatorColor: primaryColor,
-                  tabs: _leagues.map((league) {
-                    final isCurrentLeague =
-                        provider.leagueStatus?.league.toLowerCase() == league;
-                    return Tab(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _LeagueBadgeSmall(league: league),
-                          const SizedBox(width: 6),
-                          Text(_getLeagueName(league)),
-                          if (isCurrentLeague) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: primaryColor,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final width = constraints.maxWidth;
-                      const backgroundAspectRatio = 941 / 1672;
-                      final backgroundHeight = width / backgroundAspectRatio;
-
-                      return Stack(
-                        clipBehavior: Clip.hardEdge,
-                        children: [
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            top: 0,
-                            height: backgroundHeight,
-                            child: Image.asset(
-                              'assets/ranking/honor-ranking.png',
-                              fit: BoxFit.fitWidth,
-                              alignment: Alignment.topCenter,
-                              filterQuality: FilterQuality.high,
-                              gaplessPlayback: true,
-                              errorBuilder: (context, error, stackTrace) =>
-                                  const SizedBox.shrink(),
-                            ),
-                          ),
-                          TabBarView(
-                            controller: _tabController,
-                            children: _leagues.map((league) {
-                              return _LeaderboardTab(
-                                league: league,
-                                isBootstrapping: isBootstrapping,
-                                onEntrySelected: (entry) {
-                                  setState(() {
-                                    _selectedLeaderboardEntry = entry;
-                                  });
+            body: NestedScrollView(
+              headerSliverBuilder: (context, innerBoxIsScrolled) {
+                return [
+                  SliverToBoxAdapter(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final maxW = constraints.maxWidth;
+                        final isWide = maxW >= 820;
+                        final leagueCardWidget = provider.leagueStatus == null
+                            ? const _LeagueCardSkeleton()
+                            : LeagueCard(
+                                status: provider.leagueStatus!,
+                                selectedEntry: _selectedLeaderboardEntry,
+                                onTap: () {
+                                  if (_selectedLeaderboardEntry != null) {
+                                    setState(() {
+                                      _selectedLeaderboardEntry = null;
+                                    });
+                                    return;
+                                  }
+                                  final index = _leagues.indexOf(
+                                    provider.leagueStatus!.league
+                                        .toLowerCase(),
+                                  );
+                                  if (index >= 0) {
+                                    _tabController.animateTo(index);
+                                  }
                                 },
                               );
-                            }).toList(),
+
+                        final heroBanner = _buildLeagueHeroBanner(
+                          context,
+                          provider,
+                          compact: !isWide,
+                        );
+
+                        return Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1080),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                              child: isWide && showLeagueCard
+                                  ? Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        Expanded(flex: 3, child: heroBanner),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          flex: 2,
+                                          child: leagueCardWidget,
+                                        ),
+                                      ],
+                                    )
+                                  : Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        heroBanner,
+                                        if (showLeagueCard) ...[
+                                          const SizedBox(height: 10),
+                                          leagueCardWidget,
+                                        ],
+                                      ],
+                                    ),
+                            ),
                           ),
-                        ],
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
+                  SliverPersistentHeader(
+                    pinned: true,
+                    delegate: _LeaderboardTabBarDelegate(
+                      backgroundColor: Colors.transparent,
+                      tabBar: TabBar(
+                        controller: _tabController,
+                        isScrollable: true,
+                        labelColor: primaryColor,
+                        unselectedLabelColor: Theme.of(
+                          context,
+                        ).colorScheme.onSurfaceVariant,
+                        indicatorColor: primaryColor,
+                        tabs: _leagues.map((league) {
+                          final isCurrentLeague =
+                              provider.leagueStatus?.league.toLowerCase() ==
+                              league;
+                          return Tab(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _LeagueBadgeSmall(league: league),
+                                const SizedBox(width: 6),
+                                Text(_getLeagueName(league)),
+                                if (isCurrentLeague) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: primaryColor,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ),
+                ];
+              },
+              body: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  const backgroundAspectRatio = 941 / 1672;
+                  final backgroundHeight = width / backgroundAspectRatio;
+
+                  return Stack(
+                    clipBehavior: Clip.hardEdge,
+                    children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: backgroundHeight,
+                        child: Image.asset(
+                          'assets/ranking/honor-ranking.png',
+                          fit: BoxFit.fitWidth,
+                          alignment: Alignment.topCenter,
+                          filterQuality: FilterQuality.high,
+                          gaplessPlayback: true,
+                          errorBuilder: (context, error, stackTrace) =>
+                              const SizedBox.shrink(),
+                        ),
+                      ),
+                      TabBarView(
+                        controller: _tabController,
+                        children: _leagues.map((league) {
+                          return _LeaderboardTab(
+                            league: league,
+                            isBootstrapping: isBootstrapping,
+                            onEntrySelected: (entry) {
+                              setState(() {
+                                _selectedLeaderboardEntry = entry;
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildLeagueHeroBanner(
+    BuildContext context,
+    GamificationProvider provider, {
+    bool compact = false,
+  }) {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final u = context.universe;
+    final selectedLeague = provider.selectedLeague.toLowerCase();
+    final selectedBoard = provider.leaderboardFor(selectedLeague);
+    final status = provider.leagueStatus;
+    final leagueName = rankDisplayNameFor(selectedLeague);
+    final participants = selectedBoard?.totalParticipants ?? 0;
+    final userRank = status?.currentRank ?? 0;
+    final weeklyXp = status?.xpEarned ?? 0;
+
+    return LexiIllustratedBanner(
+      scene: status != null && status.isInPromotionZone
+          ? LexiIllustrationSceneType.rewardsMomentum
+          : LexiIllustrationSceneType.gamesPractice,
+      compact: compact,
+      badgeLabel: isVi ? 'Giải đấu tuần' : 'Weekly League Arena',
+      badgeIcon: Icons.emoji_events_rounded,
+      title: isVi ? 'Bảng xếp hạng $leagueName' : '$leagueName League Standings',
+      description: status != null
+          ? (isVi
+                ? 'Hạng #$userRank · $weeklyXp XP tuần này · $participants học viên cùng bảng.'
+                : 'Rank #$userRank · $weeklyXp XP this week · $participants learners competing.')
+          : (isVi
+                ? 'Cạnh tranh lành mạnh theo từng hạng đấu và tích lũy XP mỗi tuần.'
+                : 'Compete across weekly tiers and earn XP from every lesson and quiz.'),
+      showDefaultCues: false,
+      cues: [
+        LexiIllustrationCue(
+          label: leagueName,
+          icon: Icons.military_tech_rounded,
+          tone: LexiCueTone.amber,
+          alignment: Alignment.topLeft,
+        ),
+        if (participants > 0 || weeklyXp > 0)
+          LexiIllustrationCue(
+            label: weeklyXp > 0 ? '$weeklyXp XP' : '$participants',
+            icon: weeklyXp > 0
+                ? Icons.star_rounded
+                : Icons.groups_rounded,
+            tone: LexiCueTone.teal,
+            alignment: Alignment.bottomRight,
+          ),
+      ],
+      metrics: [
+        if (status != null)
+          _LeagueHeroPill(
+            icon: Icons.leaderboard_rounded,
+            label: isVi ? 'Hạng #$userRank' : 'Rank #$userRank',
+            color: u.amberText,
+            backgroundColor: u.amberContainer,
+          ),
+        if (participants > 0)
+          _LeagueHeroPill(
+            icon: Icons.groups_rounded,
+            label: 'leaderboard.participants'.tr(
+              namedArgs: {'count': '$participants'},
+            ),
+            color: u.tealText,
+            backgroundColor: u.tealContainer,
+          ),
+      ],
     );
   }
 
@@ -470,25 +615,31 @@ class _LeaderboardTab extends StatelessWidget {
   Widget _buildEmptyState(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.emoji_events_outlined, size: 64, color: AppColors.grey400),
-          const SizedBox(height: 16),
-          Text(
-            'leaderboard.noRankingsYet'.tr(),
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: AppColorRoles.textSecondary(isDark),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.emoji_events_outlined, size: 64, color: AppColors.grey400),
+            const SizedBox(height: 16),
+            Text(
+              'leaderboard.noRankingsYet'.tr(),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: AppColorRoles.textSecondary(isDark),
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'leaderboard.firstToCompete'.tr(),
-            style: TextStyle(color: AppColorRoles.textMuted(isDark)),
-          ),
-        ],
+            const SizedBox(height: 8),
+            Text(
+              'leaderboard.firstToCompete'.tr(),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColorRoles.textMuted(isDark)),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -644,7 +795,7 @@ class _LeaderboardSkeleton extends StatelessWidget {
                   left: 16,
                   right: 16,
                   bottom: 0,
-                  height: (height * 0.38).clamp(240.0, 340.0),
+                  height: (height * 0.58).clamp(280.0, 480.0),
                   child: const _RankingPanelSkeleton(),
                 ),
               ],
@@ -840,5 +991,80 @@ class _LeagueBadgeSmall extends StatelessWidget {
       ),
       child: RankAssetIcon(rank: league, size: 16, decorated: false),
     );
+  }
+}
+
+class _LeagueHeroPill extends StatelessWidget {
+  const _LeagueHeroPill({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.backgroundColor,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final Color backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LeaderboardTabBarDelegate extends SliverPersistentHeaderDelegate {
+  const _LeaderboardTabBarDelegate({
+    required this.tabBar,
+    required this.backgroundColor,
+  });
+
+  final TabBar tabBar;
+  final Color backgroundColor;
+
+  @override
+  double get minExtent => tabBar.preferredSize.height;
+
+  @override
+  double get maxExtent => tabBar.preferredSize.height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Container(color: backgroundColor, child: tabBar);
+  }
+
+  @override
+  bool shouldRebuild(_LeaderboardTabBarDelegate oldDelegate) {
+    return oldDelegate.tabBar != tabBar ||
+        oldDelegate.backgroundColor != backgroundColor;
   }
 }

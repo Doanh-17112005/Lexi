@@ -135,11 +135,18 @@ class _EditProfileScreenState extends State<EditProfileScreen>
   Widget build(BuildContext context) {
     final user = context.watch<AuthProvider>().currentUser;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = AppColorRoles.primary(isDark);
-    final primaryDeepColor = AppColorRoles.primaryDeep(isDark);
+    final u = context.universe;
+    final primaryColor = u.isChristmasWinter
+        ? u.teal
+        : AppColorRoles.primary(isDark);
+    final primaryDeepColor = u.isChristmasWinter
+        ? u.midnightBlue
+        : AppColorRoles.primaryDeep(isDark);
 
     return Scaffold(
+      backgroundColor: u.isChristmasWinter ? Colors.transparent : null,
       appBar: AppBar(
+        backgroundColor: u.isChristmasWinter ? u.surface : null,
         title: Text('profile.editProfile'.tr()),
         leading: AppBackButton(
           onPressed: () => Navigator.of(context).pop(),

@@ -4,6 +4,7 @@ import 'package:confetti/confetti.dart';
 import 'package:lottie/lottie.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/core/widgets/widgets.dart';
 import 'package:lexilingo_app/features/vocabulary/domain/entities/review_session_entity.dart';
 import 'package:lexilingo_app/features/progress/presentation/providers/streak_provider.dart';
@@ -33,6 +34,7 @@ class _SessionCompleteScreenState extends State<SessionCompleteScreen> {
 
     // Start confetti animation
     Future.delayed(const Duration(milliseconds: 500), () {
+      if (!mounted) return;
       _confettiController.play();
     });
 
@@ -62,10 +64,15 @@ class _SessionCompleteScreenState extends State<SessionCompleteScreen> {
   Widget build(BuildContext context) {
     final session = widget.session;
     final accuracy = session.accuracy;
-    final duration = session.completedAt!.difference(session.startedAt);
+    final duration = (session.completedAt ?? DateTime.now()).difference(
+      session.startedAt,
+    );
+    final u = context.universe;
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
         children: [
           // Lottie confetti animation (background)
@@ -105,25 +112,48 @@ class _SessionCompleteScreenState extends State<SessionCompleteScreen> {
               padding: const EdgeInsets.all(24.0),
               child: Column(
                 children: [
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 24),
 
-                  // Success icon
-                  Container(
-                    width: 120,
-                    height: 120,
-                    decoration: BoxDecoration(
-                      color: AppColors.greenSuccess.withValues(alpha: 0.2),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Center(
-                      child: AnimatedCheckmark(
-                        color: AppColors.greenSuccess,
-                        size: 70,
+                  // Celebration mascot + success badge
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      OtterMascotWidget(
+                        expression: OtterExpression.celebrating,
+                        santaCostume: u.isChristmasWinter,
+                        size: 84,
                       ),
-                    ),
+                      const SizedBox(width: 16),
+                      if (u.isChristmasWinter)
+                        WinterProgressRing(
+                          progress: (accuracy / 100).clamp(0.0, 1.0),
+                          size: 92,
+                          strokeWidth: 7,
+                          progressColor: u.pineGreen,
+                          centerChild: AnimatedCheckmark(
+                            color: u.pineGreen,
+                            size: 52,
+                          ),
+                        )
+                      else
+                        Container(
+                          width: 96,
+                          height: 96,
+                          decoration: BoxDecoration(
+                            color: AppColors.greenSuccess.withValues(alpha: 0.2),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Center(
+                            child: AnimatedCheckmark(
+                              color: AppColors.greenSuccess,
+                              size: 56,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
 
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 24),
 
                   // Title
                   Text(

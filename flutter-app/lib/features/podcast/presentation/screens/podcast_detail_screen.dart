@@ -68,9 +68,11 @@ class _PodcastDetailScreenState extends State<PodcastDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
     final cefrColor = _cefrColor(widget.podcast.cefrLevel);
 
     return Scaffold(
+      backgroundColor: u.isChristmasWinter ? Colors.transparent : null,
       body: Consumer<PodcastProvider>(
         builder: (context, provider, _) {
           final isFollowed = provider.followedPodcasts.any(
@@ -86,9 +88,11 @@ class _PodcastDetailScreenState extends State<PodcastDetailScreen> {
               SliverAppBar(
                 pinned: true,
                 expandedHeight: 0,
-                backgroundColor: isDark
-                    ? AppColors.backgroundDark
-                    : Colors.white,
+                backgroundColor: u.isChristmasWinter
+                    ? u.headerGlassSurface
+                    : (isDark
+                        ? AppColors.backgroundDark
+                        : Colors.white),
                 title: Text(
                   widget.podcast.title,
                   maxLines: 1,

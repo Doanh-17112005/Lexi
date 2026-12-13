@@ -623,19 +623,179 @@ export const updateLessonContent = async (
 // Vocabulary Management
 // ============================================================================
 
+export type LexicalSense = {
+  sense_id?: string;
+  cefr_level?: string;
+  definition: string;
+  vietnamese_meaning: string;
+  register?: string;
+};
+
+export type CommonMistakeNote = {
+  mistake: string;
+  correction: string;
+  explanation_vi?: string;
+};
+
 export type VocabItem = {
   id: string;
   word: string;
+  lemma?: string;
+  inflections?: string[];
   definition?: string;
   translation?: Record<string, any>;
+  vietnamese_meaning?: string;
   part_of_speech: string;
-  pronunciation?: string;
+  pronunciation?: string | null;
+  ipa?: string | null;
   difficulty_level: string;
+  cefr_level?: string;
+  senses?: LexicalSense[];
+  examples_en?: string[];
+  examples_vi?: string[];
+  collocations?: string[];
+  common_mistakes?: Array<CommonMistakeNote | string>;
+  synonyms?: string[];
+  antonyms?: string[];
+  memory_tip?: string | null;
   tags?: string[];
   topics?: string[];
+  topic_tags?: string[];
   qa_status?: "VERIFIED" | "NEEDS_REVIEW" | "UNREVIEWED" | string;
+  audit_status?: "CONFIRMED_SOURCE" | "CONFLICT" | "BLOCKED" | string | null;
+  publication_status?: "PUBLISHED" | "DRAFT" | "QUARANTINED" | string;
+  publication_state?: "PUBLISHED" | "DRAFT" | "QUARANTINED" | string;
   provenance?: string;
   source_reference?: string | null;
+  source_attribution?: Record<string, any> | string | null;
+  license_provenance?: Record<string, any> | string | null;
+  review_notes?: string | null;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  validation_errors?: string[];
+  is_complete?: boolean;
+};
+
+export type AdminVocabularyListPayload = {
+  items: VocabItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+};
+
+export type StagingVocabularyRecord = {
+  word: string;
+  lemma: string;
+  inflections: string[];
+  part_of_speech: string;
+  cefr_level: string;
+  ipa: string;
+  definition: string;
+  vietnamese_meaning: string;
+  senses: LexicalSense[];
+  examples_en: string[];
+  examples_vi: string[];
+  collocations: string[];
+  common_mistakes: Array<CommonMistakeNote | string>;
+  synonyms?: string[];
+  antonyms?: string[];
+  memory_tip?: string | null;
+  topic_tags: string[];
+  source_attribution: Record<string, any> | string;
+  license_provenance: Record<string, any> | string;
+  qa_status: string;
+  publication_status: string;
+  audit_status: "CONFIRMED_SOURCE" | "CONFLICT" | "BLOCKED" | string;
+  source_reference?: string | null;
+};
+
+export type StagingCatalogListPayload = {
+  metadata: Record<string, any>;
+  items: StagingVocabularyRecord[];
+  total: number;
+  rejected_count: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+};
+
+export type VocabularyStagingSummary = {
+  target_verified_count: number;
+  target_note?: string;
+  cefr_targets?: Record<string, number>;
+  cefr_progress?: Record<
+    string,
+    {
+      target: number;
+      verified_published: number;
+      staged_valid: number;
+      progress_pct: number;
+    }
+  >;
+  verified_progress_pct: number;
+  live_db: {
+    total: number;
+    incomplete_count: number;
+    by_publication_status: Record<string, number>;
+    by_qa_status: Record<string, number>;
+    by_audit_status: Record<string, number>;
+    by_cefr: Record<string, Record<string, number>>;
+  };
+  staging_catalog: {
+    path: string;
+    metadata: Record<string, any>;
+    total_raw: number;
+    valid_count: number;
+    rejected_count: number;
+    quarantined_blocked_count?: number;
+    by_qa_status: Record<string, number>;
+    by_verification_status?: Record<string, number>;
+    by_audit_status: Record<string, number>;
+    by_topic: Record<string, number>;
+    by_cefr: Record<string, Record<string, number>>;
+  };
+  generated_at: string;
+};
+
+export type AdminVocabularyCreatePayload = {
+  word: string;
+  lemma?: string;
+  inflections?: string[];
+  part_of_speech: string;
+  cefr_level: string;
+  ipa?: string;
+  definition: string;
+  vietnamese_meaning: string;
+  senses?: LexicalSense[];
+  examples_en?: string[];
+  examples_vi?: string[];
+  collocations?: string[];
+  common_mistakes?: Array<CommonMistakeNote | string>;
+  synonyms?: string[];
+  antonyms?: string[];
+  memory_tip?: string | null;
+  topic_tags?: string[];
+  source_attribution?: Record<string, any> | string;
+  source_reference?: string;
+  license_provenance?: Record<string, any> | string;
+  audit_status?: "CONFIRMED_SOURCE" | "CONFLICT" | "BLOCKED";
+};
+
+export type AdminVocabularyQAReviewPayload = {
+  action: "approve" | "request_changes" | "quarantine";
+  source_reference?: string;
+  source_attribution?: Record<string, any> | string;
+  license_provenance?: Record<string, any> | string;
+  review_notes?: string;
+  resolve_audit_conflict?: boolean;
+};
+
+export type AdminVocabularyQAReviewResponse = {
+  item: VocabItem;
+  action: string;
+  warnings: string[];
+  message: string;
 };
 
 export const listVocabulary = async (
@@ -712,6 +872,106 @@ export const extractPdfText = async (file: File) => {
     { method: "POST", body: formData }
   );
 };
+
+export const getVocabularyStagingSummary = async () =>
+  asAdminResponse(
+    await apiFetch<VocabularyStagingSummary | AdminResponse<VocabularyStagingSummary>>(
+      `${ENV.backendUrl}/vocabulary/admin/staging-summary`
+    )
+  );
+
+export const listAdminVocabularyRich = async (
+  limit = 100,
+  offset = 0,
+  filters?: {
+    search?: string;
+    difficulty_level?: string;
+    topic?: string;
+    qa_status?: string;
+    publication_status?: string;
+    audit_status?: string;
+    incomplete_only?: boolean;
+  }
+) => {
+  const url = new URL(`${ENV.backendUrl}/vocabulary/admin/items`);
+  url.searchParams.set("limit", String(limit));
+  url.searchParams.set("offset", String(offset));
+  if (filters?.search?.trim()) url.searchParams.set("search", filters.search.trim());
+  if (filters?.difficulty_level) url.searchParams.set("difficulty_level", filters.difficulty_level);
+  if (filters?.topic) url.searchParams.set("topic", filters.topic);
+  if (filters?.qa_status) url.searchParams.set("qa_status", filters.qa_status);
+  if (filters?.publication_status) url.searchParams.set("publication_status", filters.publication_status);
+  if (filters?.audit_status) url.searchParams.set("audit_status", filters.audit_status);
+  if (filters?.incomplete_only) url.searchParams.set("incomplete_only", "true");
+  return asAdminResponse(
+    await apiFetch<AdminVocabularyListPayload | AdminResponse<AdminVocabularyListPayload>>(
+      url.toString()
+    )
+  );
+};
+
+export const listStagingCatalog = async (
+  limit = 100,
+  offset = 0,
+  filters?: {
+    search?: string;
+    cefr_level?: string;
+    audit_status?: string;
+    topic?: string;
+  }
+) => {
+  const url = new URL(`${ENV.backendUrl}/vocabulary/admin/staging-catalog`);
+  url.searchParams.set("limit", String(limit));
+  url.searchParams.set("offset", String(offset));
+  if (filters?.search?.trim()) url.searchParams.set("search", filters.search.trim());
+  if (filters?.cefr_level) url.searchParams.set("cefr_level", filters.cefr_level);
+  if (filters?.audit_status) url.searchParams.set("audit_status", filters.audit_status);
+  if (filters?.topic) url.searchParams.set("topic", filters.topic);
+  return asAdminResponse(
+    await apiFetch<StagingCatalogListPayload | AdminResponse<StagingCatalogListPayload>>(
+      url.toString()
+    )
+  );
+};
+
+export const createAdminVocabularyRich = async (payload: AdminVocabularyCreatePayload) =>
+  asAdminResponse(
+    await apiFetch<VocabItem | AdminResponse<VocabItem>>(
+      `${ENV.backendUrl}/vocabulary/admin/items`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    )
+  );
+
+export const updateAdminVocabularyRich = async (
+  id: string,
+  payload: Partial<AdminVocabularyCreatePayload> & { review_notes?: string }
+) =>
+  asAdminResponse(
+    await apiFetch<VocabItem | AdminResponse<VocabItem>>(
+      `${ENV.backendUrl}/vocabulary/admin/${id}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    )
+  );
+
+export const reviewVocabularyItem = async (
+  id: string,
+  payload: AdminVocabularyQAReviewPayload
+) =>
+  asAdminResponse(
+    await apiFetch<AdminVocabularyQAReviewResponse | AdminResponse<AdminVocabularyQAReviewResponse>>(
+      `${ENV.backendUrl}/vocabulary/admin/${id}/qa-review`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    )
+  );
 
 // ============================================================================
 // Content Analytics

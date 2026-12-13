@@ -11,6 +11,8 @@ import 'email_verification_pending_page.dart';
 import 'forgot_password_page.dart';
 import 'register_page.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/illustrated/lexi_illustrated_widgets.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -133,7 +135,7 @@ class _LoginPageState extends State<LoginPage> {
     // height (screen height minus safe-area insets minus the on-screen
     // keyboard, when open). This replaces a hard isCompact cutoff that only
     // looked at static screen height and never reacted to the keyboard —
-    // which is exactly why the Google/Facebook buttons could end up pushed
+    // which is exactly why the Google login button could end up pushed
     // below the fold while typing on shorter phones. Below `_tightHeight`
     // everything uses the tightest (compact) spacing already tuned to keep
     // the social-login row on screen; above `_roomyHeight` everything uses
@@ -153,25 +155,241 @@ class _LoginPageState extends State<LoginPage> {
     double gap(double full, double compact) =>
         compact + (full - compact) * fitT;
     final logoHeight = gap(40, 32);
-    final heroHeight = isKeyboardOpen ? 0.0 : gap(320, 185);
+    final heroHeight = isKeyboardOpen ? 0.0 : gap(204, 146);
 
+    final u = context.universe;
     return Scaffold(
       key: ValueKey<String>('login-page-$localeCode'),
-      backgroundColor: isDark
-          ? AppColors.accentMintDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.scaffoldBackground,
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: SingleChildScrollView(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWideDesktop = constraints.maxWidth >= 960;
+            if (isWideDesktop) {
+              return Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1120),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 20,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          flex: 6,
+                          child: SingleChildScrollView(
+                            child: _buildDesktopStoryPanel(context, isDark),
+                          ),
+                        ),
+                        const SizedBox(width: 36),
+                        Expanded(
+                          flex: 5,
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 460),
+                              child: _buildLoginFormScroll(
+                                context: context,
+                                authProvider: authProvider,
+                                theme: theme,
+                                isDark: isDark,
+                                canPop: canPop,
+                                gap: gap,
+                                logoHeight: logoHeight,
+                                heroHeight: 0,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: _buildLoginFormScroll(
+                  context: context,
+                  authProvider: authProvider,
+                  theme: theme,
+                  isDark: isDark,
+                  canPop: canPop,
+                  gap: gap,
+                  logoHeight: logoHeight,
+                  heroHeight: heroHeight,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopStoryPanel(BuildContext context, bool isDark) {
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: isWinter ? u.midnightBlue : u.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isWinter
+                  ? u.warmGold.withValues(alpha: 0.35)
+                  : u.borderSubtle,
+            ),
+          ),
+          child: Row(
+            children: [
+              OtterMascotWidget(
+                expression: OtterExpression.happy,
+                santaCostume: isWinter,
+                size: 52,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isWinter
+                          ? (isVi
+                                ? 'Lexi Mùa Đông đã sẵn sàng'
+                                : 'Lexi Winter Edition')
+                          : 'LexiLingo Universe',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: isWinter ? u.warmGold : u.tealText,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      isVi
+                          ? 'Tiếp tục chuỗi học tập cùng trợ lý Lexi!'
+                          : 'Keep your English streak going with Lexi!',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: isWinter ? u.heroTextPrimary : u.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        LexiIllustratedCard(
+          scene: LexiIllustrationSceneType.lexiAi,
+          illustrationAspectRatio: 16 / 9,
+          badgeLabel: isWinter ? 'Christmas Winter' : 'LexiLingo Universe',
+          badgeIcon: isWinter
+              ? Icons.ac_unit_rounded
+              : Icons.auto_awesome_rounded,
+          title: isVi
+              ? 'Học tiếng Anh thông minh cùng gia sư AI Lexi'
+              : 'Learn English with Lexi, your AI companion',
+          description: isVi
+              ? 'Kết hợp lộ trình CEFR A1–C2, thẻ ghi nhớ SRS, hội thoại 68 chủ đề và phản hồi phát âm tức thì.'
+              : 'Structured A1–C2 CEFR courses, spaced-repetition vocabulary, 68 real-world topics, and instant voice feedback.',
+          metricLabel: isVi ? 'Đánh giá 6 kỹ năng' : '6-Skill Placement',
+          metricIcon: Icons.explore_rounded,
+          ctaLabel: null,
+          cues: const [
+            LexiIllustrationCue(
+              label: 'AI Tutor',
+              icon: Icons.smart_toy_rounded,
+              tone: LexiCueTone.violet,
+              alignment: Alignment.topLeft,
+            ),
+            LexiIllustrationCue(
+              label: 'A1 → C2',
+              icon: Icons.trending_up_rounded,
+              tone: LexiCueTone.teal,
+              alignment: Alignment.bottomRight,
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: _AuthMiniHighlightCard(
+                scene: LexiIllustrationSceneType.vocabTopic,
+                title: isVi ? 'Từ vựng theo chủ đề' : 'Topic Vocabulary',
+                subtitle: isVi
+                    ? 'Ôn tập SRS thông minh'
+                    : 'Smart SRS flashcards',
+                tokens: u,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _AuthMiniHighlightCard(
+                scene: LexiIllustrationSceneType.emptyOrbit,
+                title: isVi ? 'Lộ trình cá nhân' : 'Personal Orbit',
+                subtitle: isVi
+                    ? 'Đồng bộ tiến độ đa thiết bị'
+                    : 'Cross-device progress sync',
+                tokens: u,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLoginFormScroll({
+    required BuildContext context,
+    required AuthProvider authProvider,
+    required ThemeData theme,
+    required bool isDark,
+    required bool canPop,
+    required double Function(double, double) gap,
+    required double logoHeight,
+    required double heroHeight,
+  }) {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
+    return SingleChildScrollView(
               padding: EdgeInsets.symmetric(
                 horizontal: 16,
                 vertical: gap(8, 4),
               ),
-              child: Form(
-                key: _formKey,
-                child: Column(
+              child: Container(
+                padding: isWinter
+                    ? const EdgeInsets.symmetric(horizontal: 20, vertical: 18)
+                    : EdgeInsets.zero,
+                decoration: isWinter
+                    ? BoxDecoration(
+                        color: (isDark ? u.surface : Colors.white).withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: u.borderSubtle),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.08),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      )
+                    : null,
+                child: Form(
+                  key: _formKey,
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // Top app bar
@@ -181,18 +399,26 @@ class _LoginPageState extends State<LoginPage> {
                             ? AppBackButton(
                                 onPressed: () => Navigator.of(context).pop(),
                                 icon: Icons.arrow_back,
-                                color: isDark
-                                    ? Colors.white
-                                    : AppColors.surfaceDarkInput,
+                                color: u.textPrimary,
                               )
                             : const SizedBox(width: 48),
                         Expanded(
                           child: Center(
-                            child: Image.asset(
-                              'assets/out-app/lexilingo-logo.png',
-                              height: logoHeight,
-                              fit: BoxFit.contain,
-                              color: isDark ? Colors.white : null,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: u.borderSubtle),
+                              ),
+                              child: Image.asset(
+                                'assets/out-app/lexilingo-logo.png',
+                                height: (logoHeight * 0.78).clamp(22.0, 32.0),
+                                fit: BoxFit.contain,
+                              ),
                             ),
                           ),
                         ),
@@ -202,26 +428,37 @@ class _LoginPageState extends State<LoginPage> {
 
                     if (heroHeight > 0) ...[
                       SizedBox(height: gap(8, 4)),
-
-                      // Hero
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          height: heroHeight,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0x3330E8E8), Color(0x2230E8E8)],
-                            ),
-                            borderRadius: BorderRadius.circular(16),
+                      Stack(
+                        children: [
+                          LexiLearningIllustration(
+                            scene: LexiIllustrationSceneType.lexiAi,
+                            height: heroHeight,
+                            borderRadius: BorderRadius.circular(18),
+                            cues: [
+                              LexiIllustrationCue(
+                                label: isVi ? 'Gia sư AI' : 'AI Tutor',
+                                icon: Icons.auto_awesome_rounded,
+                                tone: LexiCueTone.violet,
+                                alignment: Alignment.topLeft,
+                              ),
+                              const LexiIllustrationCue(
+                                label: 'A1–C2',
+                                icon: Icons.school_rounded,
+                                tone: LexiCueTone.teal,
+                                alignment: Alignment.bottomRight,
+                              ),
+                            ],
                           ),
-                          child: Image.network(
-                            'https://lh3.googleusercontent.com/aida-public/AB6AXuC9e5sG5ITzGQOOtLmmixgmi3eqy1u2vjREx5V2LGBCdNg_bgu7OQarns0X8kgNuuuRN6bV1yWvZej9RBzXmsN0DYptA_CsuDNIuGLUOa_JlGU5R_fFBaQJZgQnWOvW6YVqMVd3tVGfLxAGrmQuwwyVsPQdEpGwB3E_bGE4Zbdw5Eya67psT55Ru81ggipsdLz1q7mHhNths64jCip1sXDvPCi_RBDeHWeza1RJmiuGVC9FfcWdVPLMLPZd2XM9pzu5ezA_FzA2O5g',
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, _, __) => const Center(
-                              child: Icon(Icons.language, size: 64),
+                          Positioned(
+                            right: 10,
+                            top: 10,
+                            child: OtterMascotWidget(
+                              expression: OtterExpression.happy,
+                              santaCostume: isWinter,
+                              size: 42,
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ],
 
@@ -231,9 +468,7 @@ class _LoginPageState extends State<LoginPage> {
                       textAlign: TextAlign.center,
                       style: theme.textTheme.headlineMedium?.copyWith(
                         fontWeight: FontWeight.bold,
-                        color: isDark
-                            ? Colors.white
-                            : AppColors.surfaceDarkInput,
+                        color: u.textPrimary,
                       ),
                     ),
                     SizedBox(height: gap(24, 12)),
@@ -242,9 +477,7 @@ class _LoginPageState extends State<LoginPage> {
                       'auth.email'.tr(),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: isDark
-                            ? Colors.white
-                            : AppColors.surfaceDarkInput,
+                        color: u.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -260,12 +493,10 @@ class _LoginPageState extends State<LoginPage> {
                         hintText: 'auth.emailHint'.tr(),
                         prefixIcon: Icon(
                           Icons.email_outlined,
-                          color: isDark ? Colors.white70 : AppColors.textSlate,
+                          color: u.textMuted,
                         ),
                         filled: true,
-                        fillColor: isDark
-                            ? AppColors.surfaceDarkInput
-                            : Colors.white,
+                        fillColor: u.surface,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
@@ -466,8 +697,8 @@ class _LoginPageState extends State<LoginPage> {
                                 }
                               },
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.accentMint,
-                          foregroundColor: AppColors.accentMintDark,
+                          backgroundColor: isWinter ? u.christmasRed : u.teal,
+                          foregroundColor: isWinter ? Colors.white : u.onTeal,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
@@ -575,48 +806,23 @@ class _LoginPageState extends State<LoginPage> {
                     ),
 
                     SizedBox(height: gap(16, 10)),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SizedBox(
-                            height: gap(56, 44),
-                            child: OutlinedButton.icon(
-                              onPressed: authProvider.isLoading
-                                  ? null
-                                  : () async {
-                                      await authProvider.signInWithGoogle();
-                                    },
-                              icon: const Icon(Icons.g_mobiledata, size: 26),
-                              label: const Text('Google'),
-                              style: OutlinedButton.styleFrom(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                            ),
+                    SizedBox(
+                      width: double.infinity,
+                      height: gap(56, 44),
+                      child: OutlinedButton.icon(
+                        onPressed: authProvider.isLoading
+                            ? null
+                            : () async {
+                                await authProvider.signInWithGoogle();
+                              },
+                        icon: const Icon(Icons.g_mobiledata, size: 26),
+                        label: Text('auth.continueWithGoogle'.tr()),
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: SizedBox(
-                            height: gap(56, 44),
-                            child: OutlinedButton.icon(
-                              onPressed: authProvider.isLoading
-                                  ? null
-                                  : () async {
-                                      await authProvider.signInWithFacebook();
-                                    },
-                              icon: const Icon(Icons.facebook, size: 22),
-                              label: const Text('Facebook'),
-                              style: OutlinedButton.styleFrom(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
 
                     SizedBox(height: gap(24, 12)),
@@ -699,8 +905,74 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ),
             ),
+            );
+  }
+}
+
+class _AuthMiniHighlightCard extends StatelessWidget {
+  const _AuthMiniHighlightCard({
+    required this.scene,
+    required this.title,
+    required this.subtitle,
+    required this.tokens,
+  });
+
+  final LexiIllustrationSceneType scene;
+  final String title;
+  final String subtitle;
+  final UniverseTokens tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.borderSubtle),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 58,
+            child: LexiLearningIllustration(
+              scene: scene,
+              height: 50,
+              showDefaultCues: false,
+              borderRadius: BorderRadius.circular(12),
+            ),
           ),
-        ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: tokens.textSecondary,
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

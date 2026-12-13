@@ -26,8 +26,10 @@ from api.core.auth import AuthenticatedUser
 from api.utils.cursor import to_iso_timestamp
 from api.services.lexi_session_store import LexiSessionStore, get_lexi_store
 from api.services.lexi_idempotency_store import LexiIdempotencyStore, get_lexi_idempotency_store
+from api.services.lexi_intent_router import DEFAULT_LEXI_MODE, route_lexi_turn
+from api.services import lexi_pipeline_helpers as _pipeline_helpers
 from api.services.lexi_pipeline_helpers import (
-    sanitize_lexi_response as _sanitize_lexi_response,
+    sanitize_lexi_response as _raw_sanitize_lexi_response,
     synthesize_tts as _synthesize_tts,
     transcribe_audio as _transcribe_audio,
 )
@@ -38,9 +40,20 @@ lexi_store: LexiSessionStore = get_lexi_store()
 lexi_idempotency_store: LexiIdempotencyStore = get_lexi_idempotency_store()
 
 SAFE_FIXED_RESPONSE = (
-    "Squawk! I'm temporarily unavailable right now. "
+    "I'm temporarily unavailable right now. "
     "Please try again in a moment."
 )
+
+
+def _sanitize_lexi_response(text: str) -> str:
+    if not str(text or "").strip():
+        return "I lost my words for a second. Could you ask that again?"
+    cleaned = _raw_sanitize_lexi_response(text)
+    if cleaned == _pipeline_helpers._INTERNAL_CONTEXT_FALLBACK:
+        return "I couldn't form a safe reply just now. Please try again."
+    if cleaned.endswith("I lost my words for a second. Could you ask that again?"):
+        return "I lost my words for a second. Could you ask that again?"
+    return cleaned
 
 # SSE stream settings
 HEARTBEAT_INTERVAL_S = 2.5  # how often to send a heartbeat to keep proxies alive
@@ -73,6 +86,7 @@ class LexiChatRequest(BaseModel):
     learner_level: str = Field(default="B1", description="CEFR level: A1-C2")
     native_language: str = Field(default="vi", description="ISO 639-1 code, e.g. vi/en/ja")
     story_context: Optional[str] = Field(default=None, description="Story/adventure context")
+    mode: str = Field(default=DEFAULT_LEXI_MODE, description="Conversation mode")
 
 
 class LexiCorrection(BaseModel):
@@ -117,6 +131,9 @@ class LexiChatResponse(BaseModel):
     native_hint: Optional[str] = None
     scores: Optional[Dict[str, Any]] = None
     story_context: Optional[str] = None
+    mode: str = DEFAULT_LEXI_MODE
+    resolved_mode: str = "free_chat"
+    detected_intent: str = "casual_chat"
     metadata: Dict[str, Any] = {}
 
 
@@ -286,6 +303,7 @@ def idempotency_request_hash(request: "LexiChatRequest") -> str:
         "learner_level": request.learner_level,
         "native_language": request.native_language,
         "story_context": request.story_context,
+        "mode": request.mode,
     }
     normalized = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
@@ -434,6 +452,7 @@ async def create_lexi_session_for_user(
             "message_count": 0,
             "persona": "lexi",
             "story_context": story_context,
+            "active_mode": DEFAULT_LEXI_MODE,
         }),
         lexi_store.init_messages(session_id),
         db["lexi_sessions"].update_one(
@@ -447,11 +466,29 @@ async def create_lexi_session_for_user(
                     "updated_at": now_iso,
                     "message_count": 0,
                     "persona": "lexi",
+                    "active_mode": DEFAULT_LEXI_MODE,
                 }
             },
             upsert=True,
         ),
     )
+
+
+async def _load_previous_active_mode(
+    session_id: str,
+    db: AsyncIOMotorDatabase,
+) -> Optional[str]:
+    try:
+        cached_session = await lexi_store.get_session(session_id)
+        if cached_session and cached_session.get("active_mode"):
+            return str(cached_session["active_mode"])
+        if cached_session is None:
+            doc = await db["lexi_sessions"].find_one({"session_id": session_id})
+            if doc and doc.get("active_mode"):
+                return str(doc["active_mode"])
+    except Exception as exc:
+        logger.debug("[lexi_chat] previous active_mode lookup skipped: %s", exc)
+    return None
 
 
 async def append_lexi_messages(
@@ -483,6 +520,9 @@ class PipelineResult:
     model_used: str = "trace-cag"
     story_ctx: Optional[str] = None
     audio_b64: Optional[str] = None
+    mode: str = DEFAULT_LEXI_MODE
+    resolved_mode: str = "free_chat"
+    detected_intent: str = "casual_chat"
     metadata: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -513,6 +553,18 @@ async def run_lexi_pipeline(
         else:
             metadata["pipeline_steps"].append("stt_failed")
 
+    previous_mode = await _load_previous_active_mode(session_id, db) if history else None
+    route_decision = route_lexi_turn(
+        user_text,
+        mode=request.mode,
+        conversation_history=history,
+        previous_mode=previous_mode,
+    )
+    metadata["mode"] = route_decision.mode
+    metadata["resolved_mode"] = route_decision.resolved_mode
+    metadata["detected_intent"] = route_decision.detected_intent
+    is_free_chat = route_decision.resolved_mode == "free_chat"
+
     # ── TraceCAG pipeline ──
     lexi_response = ""
     corrections: List[LexiCorrection] = []
@@ -542,6 +594,10 @@ async def run_lexi_pipeline(
         orchestrator = await get_orchestrator()
         session_recap = await recap_task if recap_task else None
         learner_facts, suggested_courses = await card_task
+        bypass_cache = bool(learner_facts) or (
+            route_decision.resolved_mode in {"free_chat", "roleplay", "interview"}
+            and len(history) > 0
+        )
         graph_result = await orchestrator.process(
             user_input=user_text,
             session_id=session_id,
@@ -549,28 +605,34 @@ async def run_lexi_pipeline(
             learner_profile={
                 "level": request.learner_level,
                 "native_language": iso_to_language_name(request.native_language),
+                "mode": route_decision.mode,
+                "resolved_mode": route_decision.resolved_mode,
+                "detected_intent": route_decision.detected_intent,
                 **({"session_recap": session_recap} if session_recap else {}),
                 **({"learner_facts": learner_facts} if learner_facts else {}),
             },
             conversation_history=history,
-            # A cached reply would report yesterday's XP, streak or level as if
-            # it were current — personal facts age, the tutoring around them
-            # does not.
-            **({"cache_policy": "off"} if learner_facts else {}),
+            **({"cache_policy": "off"} if bypass_cache else {}),
+            **(
+                {"retrieval_policy": "rapid", "diagnosis_policy": "rules"}
+                if is_free_chat
+                else {}
+            ),
         )
         lexi_response = graph_result.get("tutor_response", "")
-        for c in graph_result.get("corrections", []):
-            corrections.append(LexiCorrection(
-                error_span=c.get("error", ""),
-                correction=c.get("correction", ""),
-                error_type=c.get("type", ""),
-                explanation=c.get("explanation", ""),
-            ))
-        linked_concepts = graph_result.get("linked_concepts", [])
-        suggested_practice = _build_suggested_practice(
-            graph_result.get("weak_concepts", []), bool(corrections)
-        )
-        native_hint = graph_result.get("native_hint")
+        if not is_free_chat:
+            for c in graph_result.get("corrections", []):
+                corrections.append(LexiCorrection(
+                    error_span=c.get("error", ""),
+                    correction=c.get("correction", ""),
+                    error_type=c.get("type", ""),
+                    explanation=c.get("explanation", ""),
+                ))
+            linked_concepts = graph_result.get("linked_concepts", [])
+            suggested_practice = _build_suggested_practice(
+                graph_result.get("weak_concepts", []), bool(corrections)
+            )
+            native_hint = graph_result.get("native_hint")
         scores = graph_result.get("scores")
         metadata["pipeline_steps"].append("trace-cag_complete")
         metadata["trace-cag_metadata"] = graph_result.get("metadata", {})
@@ -592,6 +654,9 @@ async def run_lexi_pipeline(
                 learner_profile={
                     "level": request.learner_level,
                     "native_language": iso_to_language_name(request.native_language),
+                    "mode": route_decision.mode,
+                    "resolved_mode": route_decision.resolved_mode,
+                    "detected_intent": route_decision.detected_intent,
                 },
                 conversation_history=[],
                 cache_policy="off",
@@ -691,6 +756,8 @@ async def run_lexi_pipeline(
                 "$set": {
                     "updated_at": timestamp,
                     "user_id": request.user_id,
+                    "active_mode": route_decision.resolved_mode,
+                    "selected_mode": route_decision.mode,
                 },
                 "$inc": {"message_count": 2},
                 "$setOnInsert": {
@@ -721,6 +788,9 @@ async def run_lexi_pipeline(
                 metadata={
                     "model": model_used,
                     "scores": scores,
+                    "mode": route_decision.mode,
+                    "resolved_mode": route_decision.resolved_mode,
+                    "detected_intent": route_decision.detected_intent,
                     "latency_ms": int((time.time() - start_time) * 1000),
                 },
             )
@@ -737,6 +807,8 @@ async def run_lexi_pipeline(
             "message_count": cached_count + 2,
             "persona": cached_session.get("persona", "lexi"),
             "story_context": story_ctx,
+            "active_mode": route_decision.resolved_mode,
+            "selected_mode": route_decision.mode,
         }),
         _write_conv_cache(),
     )
@@ -792,6 +864,9 @@ async def run_lexi_pipeline(
         model_used=model_used,
         story_ctx=story_ctx,
         audio_b64=audio_b64,
+        mode=route_decision.mode,
+        resolved_mode=route_decision.resolved_mode,
+        detected_intent=route_decision.detected_intent,
         metadata=metadata,
     )
 
@@ -920,6 +995,18 @@ async def stream_lexi_chat(
         orchestrator = await orch_task
         session_recap = await recap_task if recap_task else None
         learner_facts, suggested_courses = await card_task
+        previous_mode = await _load_previous_active_mode(session_id, db) if history else None
+        route_decision = route_lexi_turn(
+            user_text,
+            mode=request.mode,
+            conversation_history=history,
+            previous_mode=previous_mode,
+        )
+        is_free_chat = route_decision.resolved_mode == "free_chat"
+        bypass_cache = bool(learner_facts) or (
+            route_decision.resolved_mode in {"free_chat", "roleplay", "interview"}
+            and len(history) > 0
+        )
         ctx_task = asyncio.create_task(
             orchestrator.pipeline.analyze_for_streaming(
                 user_input=user_text,
@@ -928,13 +1015,19 @@ async def stream_lexi_chat(
                 learner_profile={
                     "level": request.learner_level,
                     "native_language": iso_to_language_name(request.native_language),
+                    "mode": route_decision.mode,
+                    "resolved_mode": route_decision.resolved_mode,
+                    "detected_intent": route_decision.detected_intent,
                     **({"session_recap": session_recap} if session_recap else {}),
                     **({"learner_facts": learner_facts} if learner_facts else {}),
                 },
                 conversation_history=history,
-                # See run_lexi_pipeline: a cached reply would report stale XP,
-                # streak or level as if it were current.
-                **({"cache_policy": "off"} if learner_facts else {}),
+                **({"cache_policy": "off"} if bypass_cache else {}),
+                **(
+                    {"retrieval_policy": "rapid", "diagnosis_policy": "rules"}
+                    if is_free_chat
+                    else {}
+                ),
             )
         )
 
@@ -970,9 +1063,13 @@ async def stream_lexi_chat(
         return
 
     # Extract corrections / concepts / scores from pipeline state
-    diag_errors = list(raw_state.get("diagnosis_errors") or [])
-    from api.core.redis_client import record_learner_errors
-    await record_learner_errors(request.user_id, diag_errors)
+    diag_errors = [] if is_free_chat else list(raw_state.get("diagnosis_errors") or [])
+    if diag_errors:
+        from api.core.redis_client import record_learner_errors
+        await record_learner_errors(request.user_id, diag_errors)
+    else:
+        from api.core.redis_client import record_learner_errors
+        await record_learner_errors(request.user_id, [])
     corrections = [
         LexiCorrection(
             error_span=str(e.get("span") or ""),
@@ -982,14 +1079,24 @@ async def stream_lexi_chat(
         )
         for e in diag_errors
     ]
-    linked_concepts = list(raw_state.get("kg_seed_concepts") or [])
-    suggested_practice = _build_suggested_practice(
-        list(raw_state.get("diagnosis_root_causes") or []), bool(corrections)
+    linked_concepts = [] if is_free_chat else list(raw_state.get("kg_seed_concepts") or [])
+    suggested_practice = (
+        None
+        if is_free_chat
+        else _build_suggested_practice(
+            list(raw_state.get("diagnosis_root_causes") or []), bool(corrections)
+        )
     )
-    native_hint = raw_state.get("native_hint")
+    native_hint = None if is_free_chat else raw_state.get("native_hint")
     grammar_score = float(raw_state.get("grammar_score") or 0.8)
     fluency_score = float(raw_state.get("fluency_score") or 0.8)
     vocab_level = str(raw_state.get("vocabulary_level") or "B1")
+    prompt_state = {
+        **raw_state,
+        "mode": route_decision.mode,
+        "resolved_mode": route_decision.resolved_mode,
+        "detected_intent": route_decision.detected_intent,
+    }
 
     lexi_response = ""
     model_used = "stream_llm"
@@ -1009,7 +1116,7 @@ async def stream_lexi_chat(
         # can never reach the client.
         provider_info: dict = {}
         try:
-            system_prompt, llm_messages = build_generation_prompt(raw_state)
+            system_prompt, llm_messages = build_generation_prompt(prompt_state)
             tokens: list[str] = []
             async for token in stream_llm_tokens(
                 system_prompt=system_prompt,
@@ -1047,14 +1154,14 @@ async def stream_lexi_chat(
                 response=lexi_response,
                 retrieval_trace=list(raw_state.get("retrieval_trace") or []),
             )
-            if raw_state.get("cache_policy", "on") == "on":
+            if prompt_state.get("cache_policy", "on") == "on":
                 await _write_cache_entry(
-                    raw_state,
+                    prompt_state,
                     lexi_response,
-                    str(raw_state.get("strategy") or "feedback"),
+                    str(prompt_state.get("strategy") or ("chat" if is_free_chat else "feedback")),
                     diag_errors,
                     overall_for_cache,
-                    str(raw_state.get("retrieved_context") or ""),
+                    str(prompt_state.get("retrieved_context") or ""),
                     model_used=model_used,
                 )
         except Exception as side_effect_err:
@@ -1101,7 +1208,12 @@ async def stream_lexi_chat(
             db["lexi_sessions"].update_one(
                 {"session_id": session_id},
                 {
-                    "$set": {"updated_at": assistant_timestamp, "user_id": request.user_id},
+                    "$set": {
+                        "updated_at": assistant_timestamp,
+                        "user_id": request.user_id,
+                        "active_mode": route_decision.resolved_mode,
+                        "selected_mode": route_decision.mode,
+                    },
                     "$inc": {"message_count": 2},
                     "$setOnInsert": {
                         "created_at": timestamp,
@@ -1125,6 +1237,8 @@ async def stream_lexi_chat(
             "message_count": cached_count + 2,
             "persona": cached_sess.get("persona", "lexi"),
             "story_context": story_ctx,
+            "active_mode": route_decision.resolved_mode,
+            "selected_mode": route_decision.mode,
         })
 
     try:
@@ -1166,6 +1280,9 @@ async def stream_lexi_chat(
         "message_id": message_id,
         "session_id": session_id,
         "lexi_response": lexi_response,
+        "mode": route_decision.mode,
+        "resolved_mode": route_decision.resolved_mode,
+        "detected_intent": route_decision.detected_intent,
         "corrections": [
             {
                 "error_span": c.error_span,
@@ -1188,6 +1305,9 @@ async def stream_lexi_chat(
             "latency_ms": total_ms,
             "model_used": model_used,
             "cache_hit": cache_hit,
+            "mode": route_decision.mode,
+            "resolved_mode": route_decision.resolved_mode,
+            "detected_intent": route_decision.detected_intent,
             **observation_meta,
             "quota": {
                 "rpm_used": quota.rpm_used,

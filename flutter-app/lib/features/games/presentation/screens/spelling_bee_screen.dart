@@ -5,6 +5,7 @@ import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/di/service_locator.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/gamification/domain/entities/shop_item.dart';
 import 'package:lexilingo_app/features/games/data/services/game_pronunciation_service.dart';
 import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
@@ -28,7 +29,22 @@ const _spellingBeePowerUps = [
 /// Supports previous/next navigation, locked answer review,
 /// and detailed vocabulary explanations.
 class SpellingBeeScreen extends StatefulWidget {
-  const SpellingBeeScreen({super.key});
+  final String mode;
+  final String? sourceSessionId;
+  final List<String>? wordIds;
+  final String? level;
+  final String? topic;
+  final String? difficulty;
+
+  const SpellingBeeScreen({
+    super.key,
+    this.mode = 'new',
+    this.sourceSessionId,
+    this.wordIds,
+    this.level,
+    this.topic,
+    this.difficulty,
+  });
 
   @override
   State<SpellingBeeScreen> createState() => _SpellingBeeScreenState();
@@ -63,10 +79,62 @@ class _SpellingBeeScreenState extends State<SpellingBeeScreen> {
     super.initState();
     _pronunciationService = sl<GamePronunciationService>();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<GamesProvider>().loadSpellingBee().then((_) {
-        if (mounted) _loadCurrentWord();
-      });
+      _loadGame();
     });
+  }
+
+  Future<void> _loadGame({
+    String? overrideLevel,
+    String? overrideDifficulty,
+    String? overrideTopic,
+    String? overrideMode,
+  }) async {
+    await context.read<GamesProvider>().loadSpellingBee(
+      mode: overrideMode ?? widget.mode,
+      sourceSessionId: overrideMode == 'new' ? null : widget.sourceSessionId,
+      wordIds: overrideMode == 'new' ? null : widget.wordIds,
+      level: overrideLevel ?? widget.level,
+      topic: overrideTopic ?? widget.topic,
+      difficulty: overrideDifficulty ?? widget.difficulty,
+      forceNew:
+          overrideLevel != null ||
+          overrideDifficulty != null ||
+          overrideTopic != null ||
+          overrideMode != null,
+    );
+    if (mounted) _loadCurrentWord();
+  }
+
+  Future<void> _switchMode() async {
+    if (_isFinishing) return;
+    final provider = context.read<GamesProvider>();
+    final selection = await showGameModeSwitcherSheet(
+      context,
+      gameType: GameType.spellingBee,
+      currentLevel: provider.selectedLevel,
+      currentDifficulty: provider.selectedDifficulty,
+      currentTopic: provider.selectedTopic ?? widget.topic,
+    );
+    if (selection == null || !mounted) return;
+    setState(() {
+      _wordIndex = 0;
+      _correctCount = 0;
+      _gameLoaded = false;
+      _answered = false;
+      _isCorrect = false;
+      _restoredSession = false;
+      _submittedAnswers.clear();
+      _answeredIndices.clear();
+      _userAnswers.clear();
+      _answerCorrectness.clear();
+      _explanations.clear();
+    });
+    await _loadGame(
+      overrideLevel: selection.level,
+      overrideDifficulty: selection.difficulty,
+      overrideTopic: selection.topic,
+      overrideMode: 'new',
+    );
   }
 
   @override
@@ -199,8 +267,17 @@ class _SpellingBeeScreenState extends State<SpellingBeeScreen> {
     final explanation = GameExplanation(
       summary:
           '${'games.correctAnswer'.tr()}: ${word.word} (${word.ipaPronunciation ?? ''}) - ${word.vietnameseTranslation ?? word.definition}',
+      correctAnswer: word.word,
       rule: word.definition,
+      whyCorrect: word.definition,
+      vietnameseTranslation: word.vietnameseTranslation ?? '',
+      vietnameseMeaning: word.vietnameseTranslation ?? '',
+      ipa: word.ipaPronunciation ?? '',
+      cefrLevel: game.cefrLevel,
       example: word.exampleSentence ?? word.definition,
+      bilingualExamples: (word.exampleSentence ?? '').isNotEmpty
+          ? [GameExampleItem(en: word.exampleSentence!)]
+          : const [],
     );
     _explanations[_wordIndex] = explanation;
 
@@ -227,8 +304,17 @@ class _SpellingBeeScreenState extends State<SpellingBeeScreen> {
     final explanation = GameExplanation(
       summary:
           '${'games.correctAnswer'.tr()}: ${word.word} (${word.ipaPronunciation ?? ''}) - ${word.vietnameseTranslation ?? word.definition}',
+      correctAnswer: word.word,
       rule: word.definition,
+      whyCorrect: word.definition,
+      vietnameseTranslation: word.vietnameseTranslation ?? '',
+      vietnameseMeaning: word.vietnameseTranslation ?? '',
+      ipa: word.ipaPronunciation ?? '',
+      cefrLevel: game.cefrLevel,
       example: word.exampleSentence ?? word.definition,
+      bilingualExamples: (word.exampleSentence ?? '').isNotEmpty
+          ? [GameExampleItem(en: word.exampleSentence!)]
+          : const [],
     );
     _explanations[_wordIndex] = explanation;
 
@@ -358,21 +444,88 @@ class _SpellingBeeScreenState extends State<SpellingBeeScreen> {
       ],
     );
     if (!mounted) return;
+    final encountered = <GameEncounterWord>[];
+    final reviewList = <GameEncounterWord>[];
+    final missedIds = <String>[];
+    for (var i = 0; i < game.words.length; i++) {
+      final w = game.words[i];
+      final ok = _answerCorrectness[i] ?? false;
+      final flagged = provider.isFlaggedForReview(w.wordId);
+      final needsReview = !ok || flagged;
+      final item = GameEncounterWord(
+        id: w.wordId,
+        word: w.word,
+        vietnameseTranslation: w.vietnameseTranslation,
+        definition: w.definition,
+        ipaPronunciation: w.ipaPronunciation,
+        isCorrect: ok,
+        needsReview: needsReview,
+      );
+      encountered.add(item);
+      if (needsReview) {
+        reviewList.add(item);
+        if (w.wordId.isNotEmpty) missedIds.add(w.wordId);
+      }
+    }
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
         builder: (_) => GameResultScreen(
           result: GameResult(
             gameType: GameType.spellingBee,
-            cefrLevel: provider.selectedLevel,
+            cefrLevel: game.cefrLevel,
             score: _correctCount * _scoreMultiplier,
             totalQuestions: game.words.length,
             correctAnswers: _correctCount,
             xpEarned: xpResult?.xpAwarded ?? 0,
+            gemsEarned: xpResult?.gemsAwarded ?? 0,
             durationSeconds: 0,
             xpResult: xpResult,
+            sessionId: game.sessionId,
+            roundMode: xpResult?.roundMode ?? game.roundMode,
+            topic: widget.topic,
+            encounteredWords:
+                (xpResult?.encounteredWords.isNotEmpty ?? false)
+                    ? xpResult!.encounteredWords
+                    : encountered,
+            reviewWords:
+                (xpResult?.reviewWords.isNotEmpty ?? false)
+                    ? xpResult!.reviewWords
+                    : reviewList,
+            missedWordIds: missedIds,
+            allWordIds: game.words
+                .map((w) => w.wordId)
+                .where((id) => id.isNotEmpty)
+                .toList(),
           ),
           xpResult: xpResult,
+          screenBuilder: (
+            gameType, {
+            mode = 'new',
+            sourceSessionId,
+            wordIds,
+            level,
+            topic,
+            variant,
+            difficulty,
+          }) =>
+              GameResultScreen.buildGameScreen(
+                gameType,
+                mode: mode,
+                sourceSessionId: sourceSessionId,
+                wordIds: wordIds,
+                level: level,
+                topic: topic,
+                variant: variant,
+                difficulty: difficulty,
+              ) ??
+              SpellingBeeScreen(
+                mode: mode,
+                sourceSessionId: sourceSessionId,
+                wordIds: wordIds,
+                level: level,
+                topic: topic,
+              ),
         ),
       ),
     );
@@ -396,19 +549,13 @@ class _SpellingBeeScreenState extends State<SpellingBeeScreen> {
           if (provider.error != null) {
             return GameLoadState(
               message: 'games.loadFailed'.tr(),
-              onRetry: () async {
-                await provider.loadSpellingBee();
-                if (mounted) _loadCurrentWord();
-              },
+              onRetry: _loadGame,
             );
           }
           if (game == null || game.words.isEmpty) {
             return GameLoadState(
               message: 'games.emptyGame'.tr(),
-              onRetry: () async {
-                await provider.loadSpellingBee();
-                if (mounted) _loadCurrentWord();
-              },
+              onRetry: _loadGame,
             );
           }
           if (!_gameLoaded) {
@@ -426,22 +573,46 @@ class _SpellingBeeScreenState extends State<SpellingBeeScreen> {
                 example: word.vietnameseTranslation ?? word.definition,
               );
 
-          return Scaffold(
+          final u = context.universe;
+          final isWinter = u.isChristmasWinter;
+          return ChristmasGameArenaWrapper(
+            child: Scaffold(
+            backgroundColor: isWinter ? Colors.transparent : null,
             appBar: AppBar(
-              backgroundColor: Theme.of(context).colorScheme.surface,
+              backgroundColor: isWinter
+                  ? u.headerGlassSurface
+                  : Theme.of(context).colorScheme.surface,
               elevation: 0,
-              title: Text(
-                'spellingBee.wordProgress'.tr(
-                  namedArgs: {
-                    'current': '${_wordIndex + 1}',
-                    'total': '${game.words.length}',
-                  },
-                ),
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
+              title: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isWinter) ...[
+                    Icon(Icons.ac_unit_rounded, size: 16, color: u.teal),
+                    const SizedBox(width: 6),
+                  ],
+                  Text(
+                    'spellingBee.wordProgress'.tr(
+                      namedArgs: {
+                        'current': '${_wordIndex + 1}',
+                        'total': '${game.words.length}',
+                      },
+                    ),
+                    style: TextStyle(
+                      color: isWinter
+                          ? u.textPrimary
+                          : Theme.of(context).colorScheme.onSurface,
+                    ),
+                  ),
+                ],
               ),
               centerTitle: true,
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.tune_rounded),
+                  tooltip: 'Đổi chế độ',
+                  onPressed: _switchMode,
+                ),
+              ],
             ),
             body: Column(
               children: [
@@ -462,6 +633,10 @@ class _SpellingBeeScreenState extends State<SpellingBeeScreen> {
                     ),
                     child: Column(
                       children: [
+                        GamePoolNoticeBanner(
+                          poolMeta: game.poolMetadata,
+                          onSwitchMode: _switchMode,
+                        ),
                         GamePowerUpTray(
                           availableTypes: _spellingBeePowerUps,
                           enabled: !isWordAnswered,
@@ -633,6 +808,34 @@ class _SpellingBeeScreenState extends State<SpellingBeeScreen> {
                             fallbackExample: word.ipaPronunciation != null
                                 ? 'Phát âm: ${word.ipaPronunciation}'
                                 : '',
+                            isSavedToNotebook: provider.isSavedInNotebook(
+                              word.wordId,
+                            ),
+                            isFlaggedForReview: provider.isFlaggedForReview(
+                              word.wordId,
+                            ),
+                            alsoSavesVocabulary: true,
+                            onSaveToNotebook: () {
+                              provider.saveToNotebook(
+                                itemId: word.wordId,
+                                gameType: GameType.spellingBee,
+                                question: word.definition.isNotEmpty
+                                    ? word.definition
+                                    : word.word,
+                                selectedAnswer: _userAnswers[_wordIndex] ?? '',
+                                correctAnswer: word.word,
+                                explanation: explanation.summary.isNotEmpty
+                                    ? explanation.summary
+                                    : word.definition,
+                                vocabularyWord: word.word,
+                                vocabularyDefinition: word.definition,
+                                vocabularyTranslation:
+                                    word.vietnameseTranslation,
+                              );
+                            },
+                            onToggleReviewFlag: () {
+                              provider.toggleReviewFlag(word.wordId);
+                            },
                           ),
                           GameAnswerSaveStatus(
                             isSaving: _isSavingAnswer,
@@ -663,6 +866,7 @@ class _SpellingBeeScreenState extends State<SpellingBeeScreen> {
                 ),
               ],
             ),
+          ),
           );
         },
       ),

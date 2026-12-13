@@ -101,21 +101,67 @@ class VocabularyItem(Base):
     usage_frequency: Mapped[int] = mapped_column(Integer, default=0)  # How often word appears
     # Existing rows contain both metadata objects and legacy tag lists. The API
     # canonicalizes either JSON shape to List[str] without rewriting this data.
+    # Structured QA/publication metadata lives here (`qa_status`, `audit_status`,
+    # `publication_status`, `source`, `source_reference`, `topic`, `tags`,
+    # `review_notes`, `reviewed_by`, `reviewed_at`) while rich lexical fields
+    # (`lemma`, `inflections`, `senses`, `examples`, `examples_vi`,
+    # `collocations`, `common_mistakes`, `source_attribution`,
+    # `license_provenance`) live inside `translation` PortableJSON so live
+    # PostgreSQL compatibility is preserved without un-migrated SQL columns.
     tags: Mapped[Any | None] = mapped_column(PortableJSON, nullable=True)
-    
+
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=lambda: datetime.now(timezone.utc))
     updated_at: Mapped[datetime] = mapped_column(
         TZDateTime,
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc)
     )
-    
+
     # Indexes for performance
     __table_args__ = (
         Index("ix_vocabulary_items_word_lower", "word"),
         Index("ix_vocabulary_items_course_difficulty", "course_id", "difficulty_level"),
         UniqueConstraint("word", "part_of_speech", name="uq_vocab_word_pos"),
     )
+
+    @property
+    def vietnamese_meaning(self) -> str:
+        """Return primary Vietnamese translation from PortableJSON payload."""
+        if isinstance(self.translation, dict):
+            return str(self.translation.get("vi") or "").strip()
+        if isinstance(self.translation, str):
+            return self.translation.strip()
+        return ""
+
+    @property
+    def lexical_profile(self) -> dict[str, Any]:
+        """Return normalized rich lexical metadata extracted from `translation`."""
+        raw = self.translation if isinstance(self.translation, dict) else {}
+        examples_en = raw.get("examples_en") or raw.get("examples") or []
+        if isinstance(examples_en, str):
+            examples_en = [examples_en]
+        examples_vi = raw.get("examples_vi") or []
+        if isinstance(examples_vi, str):
+            examples_vi = [examples_vi]
+        pos_value = self.part_of_speech.value if hasattr(self.part_of_speech, "value") else str(self.part_of_speech)
+        level_value = self.difficulty_level.value if hasattr(self.difficulty_level, "value") else str(self.difficulty_level)
+        return {
+            "word": self.word,
+            "lemma": str(raw.get("lemma") or self.word).strip().lower(),
+            "inflections": list(raw.get("inflections") or []),
+            "part_of_speech": pos_value,
+            "cefr_level": level_value,
+            "ipa": self.pronunciation or str(raw.get("ipa") or "").strip() or None,
+            "definition": self.definition,
+            "vietnamese_meaning": self.vietnamese_meaning,
+            "senses": list(raw.get("senses") or []),
+            "examples_en": [str(item) for item in examples_en if str(item).strip()],
+            "examples_vi": [str(item) for item in examples_vi if str(item).strip()],
+            "collocations": [str(item) for item in (raw.get("collocations") or []) if str(item).strip()],
+            "common_mistakes": list(raw.get("common_mistakes") or []),
+            "source_attribution": raw.get("source_attribution"),
+            "license_provenance": raw.get("license_provenance"),
+        }
 
 
 class UserVocabulary(Base):

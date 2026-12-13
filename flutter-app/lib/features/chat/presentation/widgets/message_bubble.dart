@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:flutter/services.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/chat/domain/entities/chat_message.dart';
 import 'package:lexilingo_app/features/chat/presentation/widgets/markdown_message_content.dart';
 
@@ -427,19 +428,30 @@ class _MessageBubbleState extends State<MessageBubble>
 
   Widget _buildAvatar({required bool isAI}) {
     if (isAI) {
-      // AI Avatar with network image
+      final isWinter = context.universe.isChristmasWinter;
       return Container(
         width: 32,
         height: 32,
         margin: const EdgeInsets.only(bottom: 4),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: AppColors.accentYellow,
-          image: const DecorationImage(
-            image: NetworkImage(
-              "https://lh3.googleusercontent.com/aida-public/AB6AXuATpszxo8IDSZGFMcAe7wu3OsLcfmZ-s1g8zqZEZrd1NWWKigT9eaRCBLHYPYrzm_QHWJnz7gDyqvGT8FPffL3SHy4BPngd150uW71CjgCXpokjLtm7-JOo639zGjehA2gx3x0GrWgVn3fQhVJQnFfn53UEibhEVOb1k3gycZzHNg6fSz23m5uyeyR0n2gaM8_-RSKtJ5LPpf8z6c_nvkCPbAeOU-UKQ5RtZOh_4iBwspBMQqLZY3yHpWZ5hYD5Vj3tWnYFB68cxn1E",
+          color: isWinter
+              ? context.universe.midnightBlue
+              : context.universe.tealContainer,
+          border: Border.all(
+            color: isWinter
+                ? context.universe.warmGold.withValues(alpha: 0.45)
+                : context.universe.teal.withValues(alpha: 0.3),
+            width: 1.2,
+          ),
+        ),
+        child: ClipOval(
+          child: Center(
+            child: OtterMascotWidget(
+              expression: OtterExpression.happy,
+              santaCostume: isWinter,
+              size: 28,
             ),
-            fit: BoxFit.cover,
           ),
         ),
       );

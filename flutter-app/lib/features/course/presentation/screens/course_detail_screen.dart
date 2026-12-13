@@ -9,6 +9,7 @@ import 'package:lexilingo_app/features/course/domain/entities/course_detail_enti
 import 'package:lexilingo_app/features/learning/presentation/screens/learning_session_screen.dart';
 import 'package:lexilingo_app/features/learning/presentation/screens/learning_roadmap_screen.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 
 /// Course Detail Screen
 /// Shows course roadmap with units and lessons
@@ -41,7 +42,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final u = context.universe;
     return Scaffold(
+      backgroundColor: u.isChristmasWinter ? Colors.transparent : null,
       body: Consumer<CourseProvider>(
         builder: (context, provider, child) {
           if (provider.isLoadingDetail) {
@@ -84,7 +87,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               // Compact App Bar with smaller title
               SliverAppBar(
                 pinned: true,
-                backgroundColor: Theme.of(context).primaryColor,
+                backgroundColor: u.isChristmasWinter
+                    ? u.midnightBlue
+                    : Theme.of(context).primaryColor,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 titleSpacing: 0,
@@ -92,8 +97,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   course.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.surface,
+                  style: const TextStyle(
+                    color: Colors.white,
                     fontWeight: FontWeight.w600,
                     fontSize: 20,
                   ),
@@ -155,40 +160,76 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                       // Progress (if enrolled)
                       if (course.isEnrolled == true) ...[
                         Card(
+                          color: u.isChristmasWinter ? u.surface : null,
+                          shape: u.isChristmasWinter
+                              ? RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                  side: BorderSide(
+                                    color: u.warmGold.withValues(alpha: 0.35),
+                                  ),
+                                )
+                              : null,
                           child: Padding(
                             padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            child: Row(
                               children: [
-                                Text(
-                                  'course.yourProgress'.tr(),
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                LinearProgressIndicator(
-                                  value: (course.userProgress ?? 0) / 100,
-                                  minHeight: 8,
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  'course.userProgressPercent'.tr(
-                                    namedArgs: {
-                                      'percent':
-                                          course.userProgress?.toStringAsFixed(
-                                            0,
-                                          ) ??
-                                          '0',
-                                    },
-                                  ),
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: AppColorRoles.textSecondary(
-                                      Theme.of(context).brightness ==
-                                          Brightness.dark,
+                                if (u.isChristmasWinter) ...[
+                                  WinterProgressRing(
+                                    progress:
+                                        ((course.userProgress ?? 0) / 100)
+                                            .clamp(0.0, 1.0),
+                                    size: 56,
+                                    strokeWidth: 5.5,
+                                    progressColor: u.pineGreen,
+                                    centerChild: const OtterMascotWidget(
+                                      expression: OtterExpression.encouraging,
+                                      santaCostume: true,
+                                      size: 34,
                                     ),
+                                  ),
+                                  const SizedBox(width: 14),
+                                ],
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'course.yourProgress'.tr(),
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      LinearProgressIndicator(
+                                        value: (course.userProgress ?? 0) / 100,
+                                        minHeight: 8,
+                                        valueColor: u.isChristmasWinter
+                                            ? AlwaysStoppedAnimation<Color>(
+                                                u.pineGreen,
+                                              )
+                                            : null,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        'course.userProgressPercent'.tr(
+                                          namedArgs: {
+                                            'percent':
+                                                course.userProgress
+                                                    ?.toStringAsFixed(0) ??
+                                                '0',
+                                          },
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          color: AppColorRoles.textSecondary(
+                                            Theme.of(context).brightness ==
+                                                Brightness.dark,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
@@ -315,14 +356,41 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   }
 
   Widget _buildCourseHeroCard(BuildContext context, CourseDetailEntity course) {
+    final u = context.universe;
     final heroImage = ClipRRect(
       borderRadius: BorderRadius.circular(28),
       child: AspectRatio(
         aspectRatio: 16 / 9,
-        child: _buildCourseBackground(
-          context,
-          course,
-          cacheScopeKey: widget.heroTag ?? widget.courseId,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _buildCourseBackground(
+              context,
+              course,
+              cacheScopeKey: widget.heroTag ?? widget.courseId,
+            ),
+            if (u.isChristmasWinter)
+              Positioned(
+                right: 12,
+                bottom: 12,
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: u.midnightBlue.withValues(alpha: 0.85),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: u.warmGold.withValues(alpha: 0.6),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: const OtterMascotWidget(
+                    expression: OtterExpression.happy,
+                    santaCostume: true,
+                    size: 36,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -330,6 +398,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(28),
+        border: u.isChristmasWinter
+            ? Border.all(
+                color: u.warmGold.withValues(alpha: 0.4),
+                width: 1.5,
+              )
+            : null,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.18),
@@ -383,13 +457,47 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   }
 
   Widget _buildCourseImagePlaceholder(BuildContext context) {
-    return Container(
-      color: Theme.of(context).primaryColor,
-      child: Icon(
-        Icons.school,
-        size: 64,
-        color: Theme.of(context).colorScheme.surface,
+    final u = context.universe;
+    final fallbackBox = Container(
+      color: u.isChristmasWinter ? u.midnightBlue : Theme.of(context).primaryColor,
+      child: const Center(
+        child: Icon(
+          Icons.school,
+          size: 64,
+          color: Colors.white,
+        ),
       ),
+    );
+    if (!u.isChristmasWinter) return fallbackBox;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset(
+          ChristmasWonderlandArtwork.heroBannerAsset,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => fallbackBox,
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.black.withValues(alpha: 0.20),
+                Colors.black.withValues(alpha: 0.58),
+              ],
+            ),
+          ),
+        ),
+        const Center(
+          child: Icon(
+            Icons.school,
+            size: 56,
+            color: Colors.white,
+          ),
+        ),
+      ],
     );
   }
 }

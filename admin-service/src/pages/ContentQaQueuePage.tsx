@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { CheckCircle, Pencil, RefreshCw, RotateCcw, XCircle } from "lucide-react";
 import { EmptyState } from "../components/EmptyState";
 import { SectionHeader } from "../components/SectionHeader";
 import { StatCard } from "../components/StatCard";
 import { StatusPill } from "../components/StatusPill";
+import { DataTable } from "../components/DataTable";
 import {
   applyContentAgentJob,
   cancelContentAgentJob,
@@ -17,6 +19,12 @@ import {
   type ContentAgentPreview,
   type ContentQaQueue,
 } from "../lib/contentAgentApi";
+import {
+  canPublishContentBankItem,
+  listContentBankItems,
+  reviewContentBankItem,
+  type ContentBankItem,
+} from "../lib/contentBankApi";
 
 const statusTone = (status: string): "success" | "warning" | "info" | "danger" | "neutral" => {
   if (status === "preview_ready") return "warning";
@@ -101,6 +109,11 @@ type EditForm = {
 };
 
 export const ContentQaQueuePage = () => {
+  const [queueTab, setQueueTab] = useState<"jobs" | "content_bank">("jobs");
+  const [bankItems, setBankItems] = useState<ContentBankItem[]>([]);
+  const [bankTotal, setBankTotal] = useState(0);
+  const [bankLoading, setBankLoading] = useState(false);
+
   const [queue, setQueue] = useState<ContentQaQueue | null>(null);
   const [selected, setSelected] = useState<ContentAgentJob | null>(null);
   const [preview, setPreview] = useState<ContentAgentPreview | null>(null);
@@ -138,9 +151,23 @@ export const ContentQaQueuePage = () => {
     }
   }, []);
 
+  const loadContentBankQueue = useCallback(async () => {
+    setBankLoading(true);
+    try {
+      const res = await listContentBankItems({ qa_status: "NEEDS_REVIEW", limit: 50, offset: 0 });
+      setBankItems(res.items || []);
+      setBankTotal(res.total || 0);
+    } catch {
+      // Non-fatal so ContentAgent QA queue keeps operating even on unmigrated DB
+    } finally {
+      setBankLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadQueue();
-  }, [loadQueue]);
+    void loadContentBankQueue();
+  }, [loadQueue, loadContentBankQueue]);
 
   useEffect(() => {
     if (!selected) {
@@ -229,19 +256,141 @@ export const ContentQaQueuePage = () => {
     }
   };
 
+  const handleBankReview = async (
+    itemId: string,
+    action: "approve" | "reject" | "publish",
+  ) => {
+    setError(null);
+    try {
+      await reviewContentBankItem(itemId, { action });
+      await loadContentBankQueue();
+    } catch (err: any) {
+      setError(err?.message || `Failed to ${action} content bank item`);
+    }
+  };
+
   return (
     <div className="stack">
       <SectionHeader
         title="Content QA Queue"
         description="Review, validate, publish, or reject AI-generated learning content."
         action={
-          <button className="btn-secondary btn-sm" onClick={loadQueue} disabled={loading}>
-            <RefreshCw size={14} /> Refresh
-          </button>
+          <div className="inline-actions">
+            <Link className="btn-secondary btn-sm" to="/admin/content-bank?qa_status=NEEDS_REVIEW">
+              Open Content Bank QA
+            </Link>
+            <button
+              className="btn-secondary btn-sm"
+              onClick={() => {
+                void loadQueue();
+                void loadContentBankQueue();
+              }}
+              disabled={loading || bankLoading}
+            >
+              <RefreshCw size={14} /> Refresh
+            </button>
+          </div>
         }
       />
 
+      <div className="tab-row">
+        <button
+          type="button"
+          className={queueTab === "jobs" ? "tab active" : "tab"}
+          onClick={() => setQueueTab("jobs")}
+        >
+          ContentAgent Jobs ({queue?.total || 0})
+        </button>
+        <button
+          type="button"
+          className={queueTab === "content_bank" ? "tab active" : "tab"}
+          onClick={() => setQueueTab("content_bank")}
+        >
+          Content Bank QA ({bankTotal})
+        </button>
+      </div>
+
       {error && <div className="form-error">{error}</div>}
+
+      {queueTab === "content_bank" ? (
+        <div className="panel">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h3 style={{ margin: 0 }}>Content Bank Items Pending QA (`NEEDS_REVIEW`)</h3>
+            <Link className="btn-primary" to="/admin/content-bank">
+              Manage Full Content Bank
+            </Link>
+          </div>
+          {bankLoading ? (
+            <div className="loading">Loading Content Bank QA queue...</div>
+          ) : bankItems.length === 0 ? (
+            <EmptyState
+              title="No pending Content Bank QA items"
+              description="All staged items in the DB have been reviewed, or visit Content Bank to import/create drafts."
+            />
+          ) : (
+            <DataTable
+              columns={[
+                {
+                  header: "Item",
+                  render: (row) => (
+                    <div>
+                      <div className="table-title">{row.title}</div>
+                      <div className="table-sub">
+                        {row.slug} · {row.content_type} · {row.cefr_level}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  header: "Prompt",
+                  render: (row) => (
+                    <span className="table-meta">{row.prompt_en.slice(0, 120)}</span>
+                  ),
+                },
+                {
+                  header: "Status",
+                  render: (row) => (
+                    <StatusPill tone="warning" label={`${row.qa_status} / ${row.publication_status}`} />
+                  ),
+                  align: "center",
+                },
+                {
+                  header: "QA Actions",
+                  render: (row) => (
+                    <div className="table-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void handleBankReview(row.id, "approve")}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        disabled={!canPublishContentBankItem(row)}
+                        onClick={() => void handleBankReview(row.id, "publish")}
+                      >
+                        Publish
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost-button small danger"
+                        onClick={() => void handleBankReview(row.id, "reject")}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  ),
+                  align: "right",
+                },
+              ]}
+              rows={bankItems}
+            />
+          )}
+        </div>
+      ) : (
+        <>
 
       <div className="card-grid">
         <StatCard label="Ready for review" value={String(queue?.reviewable.length || 0)} accent="orange" />
@@ -382,6 +531,9 @@ export const ContentQaQueuePage = () => {
           )}
         </div>
       </div>
+
+      </>
+      )}
 
       {editForm && (
         <div className="modal-overlay" onClick={() => setEditForm(null)}>

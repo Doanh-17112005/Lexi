@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:lexilingo_app/core/widgets/app_back_button.dart';
 import 'package:lexilingo_app/features/progress/presentation/providers/streak_provider.dart';
@@ -14,6 +18,15 @@ import 'package:lexilingo_app/core/services/quick_save_vocabulary_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/youtube_entities.dart';
 import '../providers/youtube_provider.dart';
+import '../widgets/youtube_web_embed.dart';
+
+/// Splits caption text into tappable word tokens after collapsing newlines and extra whitespace.
+@visibleForTesting
+List<String> tokenizeYouTubeCaption(String raw) {
+  final normalized = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (normalized.isEmpty) return const [];
+  return normalized.split(' ');
+}
 
 /// YouTube Player Screen — player + subtitles with tap-to-translate,
 /// save video, speed control, and translation history.
@@ -27,17 +40,25 @@ class YouTubePlayerScreen extends StatefulWidget {
 }
 
 class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
-    with TickerProviderStateMixin {
-  late final YoutubePlayerController _ytController;
-  late final AnimationController _fadeController;
+    with SingleTickerProviderStateMixin {
+  YoutubePlayerController? _ytController;
+  YouTubeWebEmbedController? _webYtController;
   late final TabController _tabController;
   final ScrollController _captionScrollController = ScrollController();
+  final GlobalKey _youtubePlayerKey = GlobalKey();
 
   int _currentPositionMs = 0;
   Timer? _positionTimer;
   int _activeCaptionIndex = -1;
   double _playbackSpeed = 1.0;
   bool _streakUpdated = false;
+  bool _isFullScreen = false;
+
+  bool get _useCustomFullScreenShell =>
+      kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.linux;
 
   /// Watch time, credited in idempotent chunks by the shared tracker.
   ///
@@ -54,24 +75,31 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
   void initState() {
     super.initState();
 
-    _fadeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 350),
-    )..forward();
-
     _tabController = TabController(length: 2, vsync: this);
 
-    _ytController = YoutubePlayerController.fromVideoId(
-      videoId: widget.video.videoId,
-      autoPlay: true,
-      params: const YoutubePlayerParams(
-        showControls: true,
-        showFullscreenButton: true,
-        enableCaption: false,
-        strictRelatedVideos: true,
-        playsInline: true,
-      ),
-    );
+    if (kIsWeb) {
+      _webYtController = YouTubeWebEmbedController(
+        videoId: widget.video.videoId,
+        autoPlay: true,
+      );
+    } else {
+      final controller = YoutubePlayerController.fromVideoId(
+        videoId: widget.video.videoId,
+        autoPlay: true,
+        params: const YoutubePlayerParams(
+          showControls: true,
+          showFullscreenButton: true,
+          enableCaption: false,
+          strictRelatedVideos: true,
+          playsInline: true,
+        ),
+      );
+      controller.setFullScreenListener((isFullScreen) {
+        if (!mounted || _isFullScreen == isFullScreen) return;
+        setState(() => _isFullScreen = isFullScreen);
+      });
+      _ytController = controller;
+    }
 
     // No start(): the tracker's own ticker would count wall clock, and watching
     // is measured from playback advancing instead.
@@ -94,9 +122,9 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
 
   @override
   void dispose() {
-    _fadeController.dispose();
     _tabController.dispose();
-    _ytController.close();
+    _webYtController?.dispose();
+    _ytController?.close();
     _positionTimer?.cancel();
     _captionScrollController.dispose();
     super.dispose();
@@ -107,7 +135,9 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
   /// never interrupt playback.
   Future<void> _syncPosition() async {
     try {
-      final seconds = await _ytController.currentTime;
+      final seconds = kIsWeb
+          ? (_webYtController?.currentTimeSeconds ?? 0.0)
+          : await (_ytController?.currentTime ?? Future<double>.value(0.0));
       final posMs = (seconds * 1000).round();
       if (!mounted || posMs == _currentPositionMs) return;
 
@@ -210,7 +240,11 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
                 final isSelected = speed == _playbackSpeed;
                 return GestureDetector(
                   onTap: () {
-                    _ytController.setPlaybackRate(speed);
+                    if (kIsWeb) {
+                      _webYtController?.setPlaybackRate(speed);
+                    } else {
+                      _ytController?.setPlaybackRate(speed);
+                    }
                     setState(() => _playbackSpeed = speed);
                     Navigator.pop(context);
                   },
@@ -253,36 +287,470 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
     );
   }
 
+  void _toggleFullScreen() {
+    final next = !_isFullScreen;
+    setState(() => _isFullScreen = next);
+    if (!kIsWeb) {
+      if (next) {
+        _ytController?.enterFullScreen();
+      } else {
+        _ytController?.exitFullScreen();
+      }
+    }
+  }
+
+  void _exitFullScreen() {
+    if (!_isFullScreen) return;
+    setState(() => _isFullScreen = false);
+    if (!kIsWeb) {
+      _ytController?.exitFullScreen();
+    }
+  }
+
+  Widget _buildTappableCaptionWords({
+    required String rawText,
+    required TextStyle wordStyle,
+    double spacing = 4,
+    double runSpacing = 4,
+  }) {
+    final tokens = tokenizeYouTubeCaption(rawText);
+    final cleanSentence = tokens.join(' ');
+    return Wrap(
+      spacing: spacing,
+      runSpacing: runSpacing,
+      children: tokens.map((word) {
+        return GestureDetector(
+          onTap: () => _onWordTap(word, contextSentence: cleanSentence),
+          child: Text('$word ', style: wordStyle),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildYoutubePlayerWidget() {
+    final webController = _webYtController;
+    if (kIsWeb && webController != null) {
+      return YouTubeWebEmbed(
+        key: _youtubePlayerKey,
+        controller: webController,
+        aspectRatio: 16 / 9,
+      );
+    }
+    final controller = _ytController;
+    if (controller == null) {
+      return const SizedBox.shrink();
+    }
+    return YoutubePlayer(
+      key: _youtubePlayerKey,
+      controller: controller,
+      aspectRatio: 16 / 9,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final panelBg = u.isChristmasWinter
+        ? u.surface.withValues(alpha: 0.96)
+        : (isDark ? AppColors.surfaceDark : Colors.white);
+    final borderColor = u.isChristmasWinter
+        ? u.frostBorder
+        : (isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : AppColors.grey200);
+
+    return PopScope(
+      canPop: !_isFullScreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isFullScreen) {
+          _exitFullScreen();
+        }
+      },
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): _exitFullScreen,
+        },
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (_isFullScreen && _useCustomFullScreenShell) {
+              return _buildFullScreenShell(isDark, isVi);
+            }
+
+            if (constraints.maxWidth >= 900) {
+              return _buildDesktopSplitShell(
+                isDark: isDark,
+                isVi: isVi,
+                u: u,
+                panelBg: panelBg,
+                borderColor: borderColor,
+              );
+            }
+
+            return _buildNarrowShell(
+              isDark: isDark,
+              isVi: isVi,
+              u: u,
+              panelBg: panelBg,
+              borderColor: borderColor,
+              constraints: constraints,
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFullScreenShell(bool isDark, bool isVi) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              color: const Color(0xFF111318),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: const Key('youtube_exit_fullscreen_button'),
+                      onTap: _exitFullScreen,
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.fullscreen_exit_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              isVi ? 'Thu nhỏ' : 'Exit fullscreen',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      widget.video.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: _showSpeedSheet,
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          _playbackSpeed == 1.0 ? '1.0x' : '${_playbackSpeed}x',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                color: Colors.black,
+                alignment: Alignment.center,
+                child: _buildYoutubePlayerWidget(),
+              ),
+            ),
+            _buildFullScreenSubtitleStrip(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFullScreenSubtitleStrip() {
+    return Consumer<YouTubeProvider>(
+      builder: (context, provider, _) {
+        if (provider.isLoadingCaptions || provider.captions.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        final hasActive =
+            _activeCaptionIndex >= 0 &&
+            _activeCaptionIndex < provider.captions.length;
+        final activeText = hasActive
+            ? provider.captions[_activeCaptionIndex].text
+            : '';
+
+        return Container(
+          width: double.infinity,
+          color: const Color(0xFF111318),
+          constraints: const BoxConstraints(maxHeight: 72),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: SingleChildScrollView(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.subtitles_rounded,
+                  size: 18,
+                  color: hasActive ? AppColors.primary : Colors.white38,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: hasActive
+                      ? _buildTappableCaptionWords(
+                          rawText: activeText,
+                          wordStyle: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                            decoration: TextDecoration.underline,
+                            decorationColor: AppColors.primary,
+                            decorationStyle: TextDecorationStyle.dashed,
+                          ),
+                        )
+                      : Text(
+                          'youtube.subtitlePlaceholder'.tr(),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontStyle: FontStyle.italic,
+                            color: Colors.white54,
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildDesktopSplitShell({
+    required bool isDark,
+    required bool isVi,
+    required dynamic u,
+    required Color panelBg,
+    required Color borderColor,
+  }) {
+    return Scaffold(
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : (isDark ? AppColors.backgroundDark : const Color(0xFFF7F8FC)),
+      body: SafeArea(
+        child: Column(
+          children: [
+            _buildTopHeader(isDark, isVi, panelBg: panelBg, isWide: true),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, bodyConstraints) {
+                  final playerHeight = (bodyConstraints.maxHeight * 0.56)
+                      .clamp(240.0, 440.0);
+
+                  return Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          flex: 7,
+                          child: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Container(
+                                  width: double.infinity,
+                                  height: playerHeight,
+                                  color: Colors.black,
+                                  alignment: Alignment.center,
+                                  child: _buildYoutubePlayerWidget(),
+                                ),
+                                const SizedBox(height: 12),
+                                  _buildActiveSubtitleCard(
+                                    isDark,
+                                    panelBg: panelBg,
+                                    borderColor: borderColor,
+                                    margin: EdgeInsets.zero,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      color: panelBg,
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(color: borderColor),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        _buildInfoBar(
+                                          isDark,
+                                          transparentBg: true,
+                                        ),
+                                        Divider(height: 1, color: borderColor),
+                                        const SizedBox(height: 8),
+                                        _buildActionBar(
+                                          isDark,
+                                          isVi,
+                                          isNarrow: false,
+                                          transparentBg: true,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            flex: 4,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: panelBg,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: borderColor),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(16),
+                                child: Column(
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 12),
+                                      child: _buildTabBar(
+                                        isDark,
+                                        transparentBg: true,
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: TabBarView(
+                                        controller: _tabController,
+                                        physics:
+                                            const NeverScrollableScrollPhysics(),
+                                        children: [
+                                          _buildCaptionsTab(isDark, isVi),
+                                          _buildVocabTab(isDark),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNarrowShell({
+    required bool isDark,
+    required bool isVi,
+    required dynamic u,
+    required Color panelBg,
+    required Color borderColor,
+    required BoxConstraints constraints,
+  }) {
+    final maxPlayerH = math
+        .min(constraints.maxWidth * 9 / 16, (constraints.maxHeight - 56) * 0.34)
+        .clamp(170.0, 300.0);
+    final isWideHeader = constraints.maxWidth >= 520;
+    final isNarrowAction = constraints.maxWidth < 500;
 
     return Scaffold(
-      backgroundColor:
-          isDark ? AppColors.backgroundDark : const Color(0xFFF7F8FC),
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : (isDark ? AppColors.backgroundDark : const Color(0xFFF7F8FC)),
       body: SafeArea(
-        child: FadeTransition(
-          opacity: _fadeController,
-          child: Column(
-            children: [
-              _buildTopHeader(isDark),
-              _buildPlayerArea(isDark),
-              _buildActiveSubtitleCard(isDark),
-              _buildInfoBar(isDark),
-              _buildActionBar(isDark),
-              _buildTabBar(isDark),
-              Expanded(
+        child: Column(
+          children: [
+            _buildTopHeader(
+              isDark,
+              isVi,
+              panelBg: panelBg,
+              isWide: isWideHeader,
+            ),
+            Container(
+              width: double.infinity,
+              height: maxPlayerH,
+              color: Colors.black,
+              alignment: Alignment.center,
+              child: _buildYoutubePlayerWidget(),
+            ),
+            _buildActiveSubtitleCard(
+              isDark,
+              panelBg: panelBg,
+              borderColor: borderColor,
+            ),
+            _buildInfoBar(isDark, panelBg: panelBg),
+            _buildActionBar(
+              isDark,
+              isVi,
+              isNarrow: isNarrowAction,
+              panelBg: panelBg,
+            ),
+            _buildTabBar(isDark, panelBg: panelBg),
+            Expanded(
+              child: Container(
+                color: panelBg,
                 child: TabBarView(
                   controller: _tabController,
                   physics: const NeverScrollableScrollPhysics(),
                   children: [
-                    _buildCaptionsTab(isDark),
+                    _buildCaptionsTab(isDark, isVi),
                     _buildVocabTab(isDark),
                   ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -292,9 +760,14 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
   //  Top Header Bar
   // ─────────────────────────────────────────────
 
-  Widget _buildTopHeader(bool isDark) {
+  Widget _buildTopHeader(
+    bool isDark,
+    bool isVi, {
+    Color? panelBg,
+    bool isWide = false,
+  }) {
     return Container(
-      color: isDark ? AppColors.backgroundDark : Colors.white,
+      color: panelBg ?? (isDark ? AppColors.backgroundDark : Colors.white),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         children: [
@@ -307,10 +780,59 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
           Expanded(
             child: Text(
               'youtube.learnThroughVideo'.tr(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.2,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Material(
+            color: Colors.transparent,
+            child: Tooltip(
+              message: isVi ? 'Toàn màn hình' : 'Fullscreen',
+              child: InkWell(
+                key: const Key('youtube_header_fullscreen_button'),
+                onTap: _toggleFullScreen,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: isWide
+                      ? const EdgeInsets.symmetric(horizontal: 10, vertical: 7)
+                      : const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(
+                      alpha: isDark ? 0.18 : 0.1,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.primary.withValues(alpha: 0.28),
+                    ),
                   ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.fullscreen_rounded,
+                        size: 18,
+                        color: AppColors.primary,
+                      ),
+                      if (isWide) ...[
+                        const SizedBox(width: 5),
+                        Text(
+                          isVi ? 'Toàn màn hình' : 'Fullscreen',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ],
@@ -319,41 +841,35 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
   }
 
   // ─────────────────────────────────────────────
-  //  Player
+  //  Subtitle Card
   // ─────────────────────────────────────────────
 
-  Widget _buildPlayerArea(bool isDark) {
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: Container(
-        color: Colors.black,
-        child: YoutubePlayer(controller: _ytController),
-      ),
-    );
-  }
-
-  Widget _buildActiveSubtitleCard(bool isDark) {
+  Widget _buildActiveSubtitleCard(
+    bool isDark, {
+    required Color panelBg,
+    required Color borderColor,
+    EdgeInsetsGeometry margin = const EdgeInsets.fromLTRB(16, 8, 16, 4),
+  }) {
     return Consumer<YouTubeProvider>(
       builder: (context, provider, _) {
         if (provider.isLoadingCaptions) {
           return const SizedBox.shrink();
         }
         final captions = provider.captions;
-        final hasActive = _activeCaptionIndex >= 0 && _activeCaptionIndex < captions.length;
+        final hasActive =
+            _activeCaptionIndex >= 0 && _activeCaptionIndex < captions.length;
         final activeText = hasActive ? captions[_activeCaptionIndex].text : '';
 
         return Container(
-          margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          margin: margin,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.05)
-                : AppColors.primary.withValues(alpha: 0.05),
+            color: panelBg,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.1)
-                  : AppColors.primary.withValues(alpha: 0.1),
+              color: hasActive
+                  ? AppColors.primary.withValues(alpha: 0.35)
+                  : borderColor,
             ),
           ),
           child: Row(
@@ -361,38 +877,33 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
             children: [
               Icon(
                 Icons.subtitles_rounded,
-                color: hasActive ? AppColors.primary : (isDark ? Colors.white30 : AppColors.grey400),
+                color: hasActive
+                    ? AppColors.primary
+                    : (isDark ? Colors.white38 : AppColors.grey400),
                 size: 20,
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: hasActive
-                    ? Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        children: activeText.split(' ').map((word) {
-                          return GestureDetector(
-                            onTap: () => _onWordTap(word, contextSentence: activeText),
-                            child: Text(
-                              '$word ',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: isDark ? Colors.white : AppColors.textDark,
-                                decoration: TextDecoration.underline,
-                                decorationColor: AppColors.primary.withValues(alpha: 0.4),
-                                decorationStyle: TextDecorationStyle.dashed,
-                              ),
-                            ),
-                          );
-                        }).toList(),
+                    ? _buildTappableCaptionWords(
+                        rawText: activeText,
+                        wordStyle: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: isDark ? Colors.white : AppColors.textDark,
+                          decoration: TextDecoration.underline,
+                          decorationColor: AppColors.primary.withValues(
+                            alpha: 0.4,
+                          ),
+                          decorationStyle: TextDecorationStyle.dashed,
+                        ),
                       )
                     : Text(
                         'youtube.subtitlePlaceholder'.tr(),
                         style: TextStyle(
                           fontSize: 14,
                           fontStyle: FontStyle.italic,
-                          color: isDark ? Colors.white30 : AppColors.textGrey,
+                          color: isDark ? Colors.white54 : AppColors.textGrey,
                         ),
                       ),
               ),
@@ -407,9 +918,15 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
   //  Info Bar (title + channel)
   // ─────────────────────────────────────────────
 
-  Widget _buildInfoBar(bool isDark) {
+  Widget _buildInfoBar(
+    bool isDark, {
+    Color? panelBg,
+    bool transparentBg = false,
+  }) {
     return Container(
-      color: isDark ? AppColors.backgroundDark : Colors.white,
+      color: transparentBg
+          ? Colors.transparent
+          : (panelBg ?? (isDark ? AppColors.backgroundDark : Colors.white)),
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -422,8 +939,11 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
               color: AppColors.primary.withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.person_rounded,
-                color: AppColors.primary, size: 20),
+            child: const Icon(
+              Icons.person_rounded,
+              color: AppColors.primary,
+              size: 20,
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -444,19 +964,25 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
                 const SizedBox(height: 3),
                 Row(
                   children: [
-                    Text(
-                      widget.video.channelTitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.white54 : AppColors.textGrey,
-                        fontWeight: FontWeight.w500,
+                    Flexible(
+                      child: Text(
+                        widget.video.channelTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? Colors.white54 : AppColors.textGrey,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                     if (widget.video.cefrLevel.isNotEmpty) ...[
                       const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 1),
+                          horizontal: 6,
+                          vertical: 1,
+                        ),
                         decoration: BoxDecoration(
                           color: _cefrColor(widget.video.cefrLevel),
                           borderRadius: BorderRadius.circular(5),
@@ -482,16 +1008,25 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
   }
 
   // ─────────────────────────────────────────────
-  //  Action Bar (Save / Speed / Share / Open)
+  //  Action Bar (Save / Speed / Fullscreen / Open / Vocab)
   // ─────────────────────────────────────────────
 
-  Widget _buildActionBar(bool isDark) {
+  Widget _buildActionBar(
+    bool isDark,
+    bool isVi, {
+    bool isNarrow = false,
+    Color? panelBg,
+    bool transparentBg = false,
+  }) {
     return Consumer<YouTubeProvider>(
       builder: (context, provider, _) {
         final isSaved = provider.isVideoSaved(widget.video.videoId);
 
         return Container(
-          color: isDark ? AppColors.backgroundDark : Colors.white,
+          color: transparentBg
+              ? Colors.transparent
+              : (panelBg ??
+                    (isDark ? AppColors.backgroundDark : Colors.white)),
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
           child: Row(
             children: [
@@ -522,25 +1057,42 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
                 onTap: _showSpeedSheet,
               ),
               _ActionButton(
+                key: const Key('youtube_action_fullscreen_button'),
+                icon: _isFullScreen
+                    ? Icons.fullscreen_exit_rounded
+                    : Icons.fullscreen_rounded,
+                label: isVi
+                    ? (isNarrow ? 'Phóng to' : 'Toàn màn hình')
+                    : (isNarrow ? 'Full' : 'Fullscreen'),
+                isDark: isDark,
+                color: _isFullScreen ? AppColors.primary : null,
+                onTap: _toggleFullScreen,
+              ),
+              _ActionButton(
                 icon: Icons.open_in_new_rounded,
                 label: 'YouTube',
                 isDark: isDark,
                 onTap: () async {
                   final url = Uri.parse(
-                      'https://www.youtube.com/watch?v=${widget.video.videoId}');
+                    'https://www.youtube.com/watch?v=${widget.video.videoId}',
+                  );
                   if (await canLaunchUrl(url)) {
-                    await launchUrl(url,
-                        mode: LaunchMode.externalApplication);
+                    await launchUrl(url, mode: LaunchMode.externalApplication);
                   }
                 },
               ),
               Consumer<YouTubeProvider>(
                 builder: (context, prov, _) {
-                  final histCount =
-                      prov.translationHistoryFor(widget.video.videoId).length;
+                  final histCount = prov
+                      .translationHistoryFor(widget.video.videoId)
+                      .length;
                   return _ActionButton(
                     icon: Icons.history_edu_rounded,
-                    label: histCount > 0 ? 'youtube.wordCount'.tr(namedArgs: {'count': '$histCount'}) : 'lesson.vocabulary'.tr(),
+                    label: histCount > 0
+                        ? 'youtube.wordCount'.tr(
+                            namedArgs: {'count': '$histCount'},
+                          )
+                        : 'lesson.vocabulary'.tr(),
                     isDark: isDark,
                     color: histCount > 0 ? AppColors.primary : null,
                     onTap: () => _tabController.animateTo(1),
@@ -558,9 +1110,15 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
   //  Tab Bar
   // ─────────────────────────────────────────────
 
-  Widget _buildTabBar(bool isDark) {
+  Widget _buildTabBar(
+    bool isDark, {
+    Color? panelBg,
+    bool transparentBg = false,
+  }) {
     return Container(
-      color: isDark ? AppColors.backgroundDark : Colors.white,
+      color: transparentBg
+          ? Colors.transparent
+          : (panelBg ?? (isDark ? AppColors.backgroundDark : Colors.white)),
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
       child: Column(
         children: [
@@ -581,12 +1139,17 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
               indicatorSize: TabBarIndicatorSize.tab,
               indicatorPadding: const EdgeInsets.all(3),
               labelColor: Colors.white,
-              unselectedLabelColor:
-                  isDark ? Colors.white54 : AppColors.textGrey,
+              unselectedLabelColor: isDark
+                  ? Colors.white54
+                  : AppColors.textGrey,
               labelStyle: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w600),
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
               unselectedLabelStyle: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w500),
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
               dividerColor: Colors.transparent,
               tabs: [
                 Tab(text: 'youtube.subtitles'.tr()),
@@ -604,7 +1167,7 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
   //  Captions Tab
   // ─────────────────────────────────────────────
 
-  Widget _buildCaptionsTab(bool isDark) {
+  Widget _buildCaptionsTab(bool isDark, bool isVi) {
     return Consumer<YouTubeProvider>(
       builder: (context, provider, _) {
         if (provider.isLoadingCaptions) {
@@ -613,29 +1176,39 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
 
         if (provider.captions.isEmpty) {
           return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.subtitles_off_rounded,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.subtitles_off_rounded,
                     size: 52,
-                    color: isDark ? Colors.white24 : AppColors.grey300),
-                const SizedBox(height: 10),
-                Text(
-                  'youtube.noSubtitles'.tr(),
-                  style: TextStyle(
-                    color: isDark ? Colors.white38 : AppColors.textGrey,
-                    fontSize: 14,
+                    color: isDark ? Colors.white24 : AppColors.grey300,
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'youtube.noSubtitles'.tr(),
-                  style: TextStyle(
-                    color: isDark ? Colors.white24 : AppColors.grey400,
-                    fontSize: 12,
+                  const SizedBox(height: 10),
+                  Text(
+                    'youtube.noSubtitles'.tr(),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: isDark ? Colors.white54 : AppColors.textGrey,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  Text(
+                    isVi
+                        ? 'Bạn có thể mở Toàn màn hình hoặc bật phụ đề CC trong trình phát YouTube.'
+                        : 'You can switch to Fullscreen or toggle CC in the YouTube player.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: isDark ? Colors.white38 : AppColors.textGrey,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         }
@@ -645,24 +1218,40 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Icon(Icons.subtitles_rounded,
-                      size: 15, color: AppColors.primary),
-                  const SizedBox(width: 5),
-                  Text(
-                    'youtube.segmentCount'.tr(namedArgs: {'count': '${provider.captions.length}'}),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? Colors.white38 : AppColors.textGrey,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.subtitles_rounded,
+                        size: 15,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        'youtube.segmentCount'.tr(
+                          namedArgs: {'count': '${provider.captions.length}'},
+                        ),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? Colors.white54 : AppColors.textGrey,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ),
-                  const Spacer(),
-                  Text(
-                    'youtube.tapWordToLookUp'.tr(),
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isDark ? Colors.white30 : AppColors.grey400,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      'youtube.tapWordToLookUp'.tr(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark ? Colors.white38 : AppColors.textGrey,
+                      ),
                     ),
                   ),
                 ],
@@ -706,10 +1295,14 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           GestureDetector(
-            onTap: () => _ytController.seekTo(
-              seconds: segment.startMs / 1000,
-              allowSeekAhead: true,
-            ),
+            onTap: () {
+              final seconds = segment.startMs / 1000;
+              if (kIsWeb) {
+                _webYtController?.seekTo(seconds);
+              } else {
+                _ytController?.seekTo(seconds: seconds, allowSeekAhead: true);
+              }
+            },
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
               decoration: BoxDecoration(
@@ -735,32 +1328,22 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen>
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Wrap(
+            child: _buildTappableCaptionWords(
+              rawText: segment.text,
               spacing: 3,
               runSpacing: 3,
-              children: segment.text.split(' ').map((word) {
-                return GestureDetector(
-                  onTap: () =>
-                      _onWordTap(word, contextSentence: segment.text),
-                  child: Text(
-                    '$word ',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight:
-                          isActive ? FontWeight.w600 : FontWeight.normal,
-                      color: isActive
-                          ? (isDark ? Colors.white : AppColors.textDark)
-                          : (isDark
-                              ? Colors.white70
-                              : AppColors.textDark.withValues(alpha: 0.75)),
-                      decoration: TextDecoration.underline,
-                      decorationColor:
-                          AppColors.primary.withValues(alpha: 0.25),
-                      decorationStyle: TextDecorationStyle.dotted,
-                    ),
-                  ),
-                );
-              }).toList(),
+              wordStyle: TextStyle(
+                fontSize: 14,
+                fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+                color: isActive
+                    ? (isDark ? Colors.white : AppColors.textDark)
+                    : (isDark
+                          ? Colors.white70
+                          : AppColors.textDark.withValues(alpha: 0.75)),
+                decoration: TextDecoration.underline,
+                decorationColor: AppColors.primary.withValues(alpha: 0.25),
+                decorationStyle: TextDecorationStyle.dotted,
+              ),
             ),
           ),
         ],
@@ -977,6 +1560,7 @@ class _ActionButton extends StatelessWidget {
   final Color? color;
 
   const _ActionButton({
+    super.key,
     required this.icon,
     required this.label,
     required this.onTap,
@@ -990,39 +1574,46 @@ class _ActionButton extends StatelessWidget {
         color ?? (isDark ? Colors.white60 : AppColors.textGrey);
 
     return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 4),
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.07)
-                : const Color(0xFFF3F4F6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
             borderRadius: BorderRadius.circular(10),
-            border: color != null
-                ? Border.all(
-                    color: color!.withValues(alpha: 0.25),
-                    width: 1,
-                  )
-                : null,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 20, color: effectiveColor),
-              const SizedBox(height: 3),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: effectiveColor,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            child: Ink(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.07)
+                    : const Color(0xFFF3F4F6),
+                borderRadius: BorderRadius.circular(10),
+                border: color != null
+                    ? Border.all(
+                        color: color!.withValues(alpha: 0.25),
+                        width: 1,
+                      )
+                    : null,
               ),
-            ],
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 20, color: effectiveColor),
+                  const SizedBox(height: 3),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: effectiveColor,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

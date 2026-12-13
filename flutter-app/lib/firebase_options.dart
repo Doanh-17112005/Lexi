@@ -45,15 +45,14 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyDxb89kPDmWalE3fx8Jlo45pNYMfpe-Q5I',
-    appId: '1:432329288238:web:f34e2fdf685d5b8a718dbf',
-    messagingSenderId: '432329288238',
-    projectId: 'lexilingo-88492',
-    authDomain: 'lexilingo-88492.firebaseapp.com',
-    storageBucket: 'lexilingo-88492.firebasestorage.app',
-    measurementId: 'G-M8B2FXYJ42',
+    apiKey: 'AIzaSyBSHGO2Wu-y8IDQua7xsLSwqTGMsmdaTfY',
+    appId: '1:768953579475:web:45069767b473a2da2aa126',
+    messagingSenderId: '768953579475',
+    projectId: 'lexilingo-6ede8',
+    authDomain: 'lexilingo-6ede8.firebaseapp.com',
+    storageBucket: 'lexilingo-6ede8.firebasestorage.app',
+    measurementId: 'G-JZCXNWGL2E',
   );
-
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyA88sCxpBNL-__EPTzL5EfotfV7isaZZ_A',
     appId: '1:432329288238:android:27021651b0302784718dbf',

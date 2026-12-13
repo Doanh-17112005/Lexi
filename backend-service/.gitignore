@@ -67,7 +67,11 @@ seed_*.db
 seed_*.json
 seed_*.csv
 !tests/seed_*
-data/
+/data/
+# Track runtime Python modules and compact summary/quality reports in app/data/,
+# while keeping regenerable multi-MB *_staging.json outputs out of Git history.
+app/data/*_staging.json
+app/data/content_bank/*_staging.json
 
 # Logs
 *.log

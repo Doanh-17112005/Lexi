@@ -4,6 +4,7 @@ import 'package:lexilingo_app/core/services/analytics_service.dart';
 import 'package:flutter/material.dart';
 import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:lexilingo_app/core/widgets/app_back_button.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/podcast_entities.dart';
@@ -73,8 +74,12 @@ class _PodcastExploreScreenState extends State<PodcastExploreScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
 
     return Scaffold(
+      backgroundColor: isWinter ? Colors.transparent : null,
       body: SafeArea(
         child: CustomScrollView(
           slivers: [
@@ -86,20 +91,47 @@ class _PodcastExploreScreenState extends State<PodcastExploreScreen> {
                   children: [
                     AppBackButton(
                       onPressed: () => Navigator.pop(context),
-                      color: isDark ? Colors.white : AppColors.textDark,
+                      color: isWinter
+                          ? u.textPrimary
+                          : (isDark ? Colors.white : AppColors.textDark),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         'podcast.pageTitle'.tr(),
                         style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                            ?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: isWinter ? u.textPrimary : null,
+                            ),
                       ),
                     ),
                   ],
                 ),
               ),
             ),
+
+            if (isWinter)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                  child: WinterHeroCard(
+                    badgeLabel: isVi ? 'Podcast Mùa Đông' : 'Winter Audio Club',
+                    title: isVi
+                        ? 'Luyện nghe ấm áp cùng Lexi'
+                        : 'Cozy Listening with Lexi',
+                    subtitle: isVi
+                        ? 'Khám phá podcast phân cấp CEFR và theo dõi kênh yêu thích.'
+                        : 'Tune into graded English podcasts and follow your favorite shows.',
+                    leading: const OtterMascotWidget(
+                      expression: OtterExpression.listening,
+                      santaCostume: true,
+                      size: 52,
+                    ),
+                    padding: const EdgeInsets.all(16),
+                  ),
+                ),
+              ),
 
             // ── Search bar ──
             SliverToBoxAdapter(
@@ -204,6 +236,16 @@ class _PodcastExploreScreenState extends State<PodcastExploreScreen> {
     }
 
     if (provider.searchResults.isEmpty) {
+      if (context.universe.isChristmasWinter) {
+        return SliverFillRemaining(
+          child: WinterEmptyState(
+            title: 'podcast.noResultsFound'.tr(),
+            description: 'podcast.tryDifferentSearch'.tr(),
+            mascotExpression: OtterExpression.listening,
+            santaCostume: true,
+          ),
+        );
+      }
       return SliverFillRemaining(
         child: Center(
           child: Column(

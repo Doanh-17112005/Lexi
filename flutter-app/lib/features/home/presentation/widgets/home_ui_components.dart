@@ -605,14 +605,18 @@ class _AnimatedStreakCardState extends State<AnimatedStreakCard>
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: isDark
-                        ? AppColors.accentMintDark.withValues(alpha: 0.45)
-                        : AppColors.accentMint.withValues(alpha: 0.18),
+                    color: context.universe.isChristmasWinter
+                        ? context.universe.pineGreenContainer
+                        : (isDark
+                              ? context.universe.tealContainer
+                              : AppColors.accentMint.withValues(alpha: 0.18)),
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
-                      color: isDark
-                          ? AppColors.accentMint.withValues(alpha: 0.6)
-                          : AppColors.accentMint.withValues(alpha: 0.45),
+                      color: context.universe.isChristmasWinter
+                          ? context.universe.pineGreen.withValues(alpha: 0.5)
+                          : (isDark
+                                ? AppColors.accentMint.withValues(alpha: 0.6)
+                                : AppColors.accentMint.withValues(alpha: 0.45)),
                       width: 1.5,
                     ),
                   ),

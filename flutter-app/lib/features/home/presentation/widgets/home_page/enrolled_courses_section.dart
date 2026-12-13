@@ -205,6 +205,8 @@ class _EnrolledCourseCard extends StatelessWidget {
                           ),
                           child: Text(
                             localizedCourseLevel(course.level),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w600,
@@ -213,14 +215,18 @@ class _EnrolledCourseCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          'profile.lessonsCount'.tr(
-                            namedArgs: {'count': '${course.totalLessons}'},
+                        Expanded(
+                          child: Text(
+                            'profile.lessonsCount'.tr(
+                              namedArgs: {'count': '${course.totalLessons}'},
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: AppColorRoles.textSecondary(isDark),
+                                ),
                           ),
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: AppColorRoles.textSecondary(isDark),
-                              ),
                         ),
                       ],
                     ),

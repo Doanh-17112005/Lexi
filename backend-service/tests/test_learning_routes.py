@@ -227,6 +227,13 @@ class TestLearningSession:
         assert answer_data["xp_earned"] >= 0
         assert answer_data["lives_remaining"] == 3  # No lives lost
         assert answer_data["current_score"] >= 0
+        detail = answer_data.get("explanation_detail")
+        assert isinstance(detail, dict)
+        assert detail["why_correct"]
+        assert detail["grammar_rule"]
+        assert detail["memory_tip"]
+        assert detail["cefr_level"] in {"A1", "A2", "B1", "B2", "C1", "C2"}
+        assert detail["explanation_depth"] in {"foundational", "intermediate", "advanced"}
     
     async def test_submit_answer_wrong_loses_life(
         self,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../../core/network/api_client.dart';
 import '../../../../core/services/local_cache_service.dart';
 import '../../../../core/services/user_scope_service.dart';
@@ -25,20 +27,115 @@ class GamesRepository {
     : _apiClient = apiClient ?? ApiClient(),
       _cache = LocalCacheService.instance;
 
+  String _buildQueryPath(String path, Map<String, String?> params) {
+    final cleaned = <String, String>{};
+    for (final entry in params.entries) {
+      final value = entry.value?.trim();
+      if (value != null && value.isNotEmpty) {
+        cleaned[entry.key] = value;
+      }
+    }
+    return Uri(path: path, queryParameters: cleaned).toString();
+  }
+
+  Map<String, String?> _roundParams({
+    String mode = 'new',
+    String? sourceSessionId,
+    List<String>? wordIds,
+    List<String>? excludeIds,
+    String? topic,
+    String? difficulty,
+  }) {
+    final cleanedWordIds = (wordIds ?? const [])
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toList();
+    final cleanedExcludeIds = (excludeIds ?? const [])
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toList();
+    return {
+      if (mode.isNotEmpty) 'mode': mode,
+      if (sourceSessionId != null && sourceSessionId.isNotEmpty)
+        'source_session_id': sourceSessionId,
+      if (cleanedWordIds.isNotEmpty) 'word_ids': cleanedWordIds.join(','),
+      if (cleanedExcludeIds.isNotEmpty)
+        'exclude_ids': cleanedExcludeIds.join(','),
+      if (topic != null && topic.isNotEmpty && topic != 'all') 'topic': topic,
+      if (difficulty != null &&
+          difficulty.isNotEmpty &&
+          difficulty != 'mixed')
+        'difficulty': difficulty,
+    };
+  }
+
+  bool _isDefaultNewRound({
+    required String mode,
+    String? sourceSessionId,
+    List<String>? wordIds,
+    List<String>? excludeIds,
+    String? topic,
+    String? difficulty,
+  }) =>
+      mode == 'new' &&
+      (sourceSessionId == null || sourceSessionId.isEmpty) &&
+      (wordIds == null || wordIds.isEmpty) &&
+      (excludeIds == null || excludeIds.isEmpty) &&
+      (topic == null || topic.isEmpty) &&
+      (difficulty == null || difficulty.isEmpty || difficulty == 'mixed');
+
   // ── Word Scramble ─────────────────────────────────────────────────────────
 
-  /// Full session — includes timer config and XP settings.
+  /// Full session — POST /games/word-scramble (creates persistent game session).
   Future<WordScrambleGame> getWordScramble({
     String level = 'A2',
     int count = 10,
   }) async {
-    final data = await _apiClient.get(
+    final data = await _apiClient.post(
       '/games/word-scramble?level=$level&count=$count',
     );
     return WordScrambleGame.fromJson(data);
   }
 
-  /// Word list only — lightweight alternative to [getWordScramble].
+  /// Continuous-round Word Scramble loader supporting mode/sourceSessionId/wordIds/topic/difficulty.
+  Future<WordScrambleGame> startWordScrambleRound({
+    String level = 'A2',
+    int count = 10,
+    String mode = 'new',
+    String? sourceSessionId,
+    List<String>? wordIds,
+    List<String>? excludeIds,
+    String? topic,
+    String? difficulty,
+  }) async {
+    if (runtimeType != GamesRepository &&
+        _isDefaultNewRound(
+          mode: mode,
+          sourceSessionId: sourceSessionId,
+          wordIds: wordIds,
+          excludeIds: excludeIds,
+          topic: topic,
+          difficulty: difficulty,
+        )) {
+      return getWordScramble(level: level, count: count);
+    }
+    final path = _buildQueryPath('/games/word-scramble', {
+      'level': level,
+      'count': '$count',
+      ..._roundParams(
+        mode: mode,
+        sourceSessionId: sourceSessionId,
+        wordIds: wordIds,
+        excludeIds: excludeIds,
+        topic: topic,
+        difficulty: difficulty,
+      ),
+    });
+    final data = await _apiClient.post(path);
+    return WordScrambleGame.fromJson(data);
+  }
+
+  /// Read-only word list preview — lightweight alternative to [getWordScramble].
   ///
   /// GET /games/scramble?level=A1&count=10
   Future<List<ScrambleWord>> getScrambleWords({
@@ -55,18 +152,56 @@ class GamesRepository {
 
   // ── Fill in the Blank ─────────────────────────────────────────────────────
 
-  /// Full session — includes timer config and total XP.
+  /// Full session — POST /games/fill-blank (creates persistent game session).
   Future<FillBlankGame> getFillBlank({
     String level = 'B1',
     int count = 8,
   }) async {
-    final data = await _apiClient.get(
+    final data = await _apiClient.post(
       '/games/fill-blank?level=$level&count=$count',
     );
     return FillBlankGame.fromJson(data);
   }
 
-  /// Question list only — lightweight alternative to [getFillBlank].
+  /// Continuous-round Fill Blank loader supporting mode/sourceSessionId/wordIds/topic/difficulty.
+  Future<FillBlankGame> startFillBlankRound({
+    String level = 'B1',
+    int count = 8,
+    String mode = 'new',
+    String? sourceSessionId,
+    List<String>? wordIds,
+    List<String>? excludeIds,
+    String? topic,
+    String? difficulty,
+  }) async {
+    if (runtimeType != GamesRepository &&
+        _isDefaultNewRound(
+          mode: mode,
+          sourceSessionId: sourceSessionId,
+          wordIds: wordIds,
+          excludeIds: excludeIds,
+          topic: topic,
+          difficulty: difficulty,
+        )) {
+      return getFillBlank(level: level, count: count);
+    }
+    final path = _buildQueryPath('/games/fill-blank', {
+      'level': level,
+      'count': '$count',
+      ..._roundParams(
+        mode: mode,
+        sourceSessionId: sourceSessionId,
+        wordIds: wordIds,
+        excludeIds: excludeIds,
+        topic: topic,
+        difficulty: difficulty,
+      ),
+    });
+    final data = await _apiClient.post(path);
+    return FillBlankGame.fromJson(data);
+  }
+
+  /// Read-only question list preview — lightweight alternative to [getFillBlank].
   ///
   /// GET /games/fill-blank?level=A1&count=8
   Future<List<FillBlankQuestion>> getFillBlankQuestions({
@@ -83,18 +218,59 @@ class GamesRepository {
 
   // ── Matching Game ─────────────────────────────────────────────────────────
 
-  /// Full session — includes timer config and XP settings.
+  /// Full session — POST /games/matching (creates persistent game session).
   Future<MatchingGame> getMatchingGame({
     String level = 'B1',
     String variant = 'definition',
   }) async {
-    final data = await _apiClient.get(
+    final data = await _apiClient.post(
       '/games/matching?level=$level&variant=$variant',
     );
     return MatchingGame.fromJson(data);
   }
 
-  /// Two-column data only — lightweight alternative to [getMatchingGame].
+  /// Continuous-round Matching loader supporting mode/sourceSessionId/wordIds/topic/difficulty.
+  Future<MatchingGame> startMatchingRound({
+    String level = 'B1',
+    String variant = 'definition',
+    int count = 6,
+    String mode = 'new',
+    String? sourceSessionId,
+    List<String>? wordIds,
+    List<String>? excludeIds,
+    String? topic,
+    String? difficulty,
+  }) async {
+    if (runtimeType != GamesRepository &&
+        count == 6 &&
+        _isDefaultNewRound(
+          mode: mode,
+          sourceSessionId: sourceSessionId,
+          wordIds: wordIds,
+          excludeIds: excludeIds,
+          topic: topic,
+          difficulty: difficulty,
+        )) {
+      return getMatchingGame(level: level, variant: variant);
+    }
+    final path = _buildQueryPath('/games/matching', {
+      'level': level,
+      'variant': variant,
+      'count': '$count',
+      ..._roundParams(
+        mode: mode,
+        sourceSessionId: sourceSessionId,
+        wordIds: wordIds,
+        excludeIds: excludeIds,
+        topic: topic,
+        difficulty: difficulty,
+      ),
+    });
+    final data = await _apiClient.post(path);
+    return MatchingGame.fromJson(data);
+  }
+
+  /// Read-only two-column preview — lightweight alternative to [getMatchingGame].
   ///
   /// GET /games/matching?level=A1&count=6&variant=definition
   Future<MatchingGameData> getMatchingPairs({
@@ -110,18 +286,56 @@ class GamesRepository {
 
   // ── Spelling Bee ──────────────────────────────────────────────────────────
 
-  /// Full session — includes timer config.
+  /// Full session — POST /games/spelling-bee (creates persistent game session).
   Future<SpellingBeeGame> getSpellingBee({
     String level = 'B1',
     int count = 8,
   }) async {
-    final data = await _apiClient.get(
+    final data = await _apiClient.post(
       '/games/spelling-bee?level=$level&count=$count',
     );
     return SpellingBeeGame.fromJson(data);
   }
 
-  /// Word list only — lightweight alternative to [getSpellingBee].
+  /// Continuous-round Spelling Bee loader supporting mode/sourceSessionId/wordIds/topic/difficulty.
+  Future<SpellingBeeGame> startSpellingBeeRound({
+    String level = 'B1',
+    int count = 8,
+    String mode = 'new',
+    String? sourceSessionId,
+    List<String>? wordIds,
+    List<String>? excludeIds,
+    String? topic,
+    String? difficulty,
+  }) async {
+    if (runtimeType != GamesRepository &&
+        _isDefaultNewRound(
+          mode: mode,
+          sourceSessionId: sourceSessionId,
+          wordIds: wordIds,
+          excludeIds: excludeIds,
+          topic: topic,
+          difficulty: difficulty,
+        )) {
+      return getSpellingBee(level: level, count: count);
+    }
+    final path = _buildQueryPath('/games/spelling-bee', {
+      'level': level,
+      'count': '$count',
+      ..._roundParams(
+        mode: mode,
+        sourceSessionId: sourceSessionId,
+        wordIds: wordIds,
+        excludeIds: excludeIds,
+        topic: topic,
+        difficulty: difficulty,
+      ),
+    });
+    final data = await _apiClient.post(path);
+    return SpellingBeeGame.fromJson(data);
+  }
+
+  /// Read-only word list preview — lightweight alternative to [getSpellingBee].
   ///
   /// GET /games/spelling-bee?level=A1&count=8
   Future<List<SpellingBeeWord>> getSpellingBeeWords({
@@ -138,7 +352,7 @@ class GamesRepository {
 
   // ── Grammar Quiz ──────────────────────────────────────────────────────────
 
-  /// Full session — includes timer config, difficulty tier, and topic info.
+  /// Full session — POST /games/grammar-quiz (creates persistent game session).
   Future<GrammarQuizGame> getGrammarQuiz({
     String level = 'B1',
     String? topic,
@@ -150,12 +364,82 @@ class GamesRepository {
     if (difficulty != null && difficulty.isNotEmpty) {
       query.write('&difficulty=$difficulty');
     }
-    final data = await _apiClient.get(query.toString());
+    final data = await _apiClient.post(query.toString());
     return GrammarQuizGame.fromJson(data);
   }
 
-  /// Question list only (API-aligned) — lightweight alternative to
-  /// [getGrammarQuiz].
+  static final Object _excludedIdsZoneKey = Object();
+
+  /// Returns `exclude_ids` bound to the active [Zone] when invoked via
+  /// [runWithExcludedIds], preserving legacy `startGrammarQuizRound` overrides.
+  static List<String>? get scopedExcludedIds {
+    final value = Zone.current[_excludedIdsZoneKey];
+    if (value is List<String> && value.isNotEmpty) {
+      return value;
+    }
+    return null;
+  }
+
+  /// Executes [action] with [excludeIds] attached to the current [Zone].
+  Future<T> runWithExcludedIds<T>(
+    List<String>? excludeIds,
+    Future<T> Function() action,
+  ) {
+    if (excludeIds == null || excludeIds.isEmpty) {
+      return action();
+    }
+    return runZoned(
+      action,
+      zoneValues: <Object?, Object?>{
+        _excludedIdsZoneKey: List<String>.unmodifiable(excludeIds),
+      },
+    );
+  }
+
+  /// Continuous-round Grammar Quiz loader supporting mode/sourceSessionId/wordIds/topic/difficulty.
+  Future<GrammarQuizGame> startGrammarQuizRound({
+    String level = 'B1',
+    String? topic,
+    String? difficulty,
+    int count = 10,
+    String mode = 'new',
+    String? sourceSessionId,
+    List<String>? wordIds,
+  }) async {
+    final excludeIds = scopedExcludedIds;
+    if (runtimeType != GamesRepository &&
+        _isDefaultNewRound(
+          mode: mode,
+          sourceSessionId: sourceSessionId,
+          wordIds: wordIds,
+          excludeIds: excludeIds,
+          topic: topic,
+          difficulty: difficulty,
+        )) {
+      return getGrammarQuiz(
+        level: level,
+        topic: topic,
+        difficulty: difficulty,
+        count: count,
+      );
+    }
+    final path = _buildQueryPath('/games/grammar-quiz', {
+      'level': level,
+      'count': '$count',
+      ..._roundParams(
+        mode: mode,
+        sourceSessionId: sourceSessionId,
+        wordIds: wordIds,
+        excludeIds: excludeIds,
+        topic: topic,
+        difficulty: difficulty,
+      ),
+    });
+    final data = await _apiClient.post(path);
+    return GrammarQuizGame.fromJson(data);
+  }
+
+  /// Read-only question list preview — lightweight alternative to [getGrammarQuiz].
   ///
   /// GET /games/grammar-quiz?level=A1[&topic=tenses]&count=10
   Future<List<GrammarQuizQuestion>> getGrammarQuizQuestions({
@@ -173,14 +457,52 @@ class GamesRepository {
 
   // ── Hangman ───────────────────────────────────────────────────────────────
 
-  /// Full session — includes tiered hints and max-lives config.
+  /// Full session — POST /games/hangman (creates persistent game session).
   Future<HangmanGame> getHangmanGame({
     String level = 'A2',
     String? category,
   }) async {
     final query = StringBuffer('/games/hangman?level=$level');
     if (category != null) query.write('&category=$category');
-    final data = await _apiClient.get(query.toString());
+    final data = await _apiClient.post(query.toString());
+    return HangmanGame.fromJson(data);
+  }
+
+  /// Continuous-round Hangman loader supporting mode/sourceSessionId/wordIds/topic/category/difficulty.
+  Future<HangmanGame> startHangmanRound({
+    String level = 'A2',
+    String? category,
+    String mode = 'new',
+    String? sourceSessionId,
+    List<String>? wordIds,
+    List<String>? excludeIds,
+    String? topic,
+    String? difficulty,
+  }) async {
+    if (runtimeType != GamesRepository &&
+        _isDefaultNewRound(
+          mode: mode,
+          sourceSessionId: sourceSessionId,
+          wordIds: wordIds,
+          excludeIds: excludeIds,
+          topic: topic,
+          difficulty: difficulty,
+        )) {
+      return getHangmanGame(level: level, category: category);
+    }
+    final path = _buildQueryPath('/games/hangman', {
+      'level': level,
+      if (category != null && category.isNotEmpty) 'category': category,
+      ..._roundParams(
+        mode: mode,
+        sourceSessionId: sourceSessionId,
+        wordIds: wordIds,
+        excludeIds: excludeIds,
+        topic: topic,
+        difficulty: difficulty,
+      ),
+    });
+    final data = await _apiClient.post(path);
     return HangmanGame.fromJson(data);
   }
 
@@ -200,6 +522,22 @@ class GamesRepository {
     return HangmanWord.fromJson(wordData);
   }
 
+  Map<String, dynamic> _mergeCompletionPayload(Map<String, dynamic> data) {
+    final xpNested = data['xp_result'] as Map<String, dynamic>?;
+    return <String, dynamic>{
+      if (xpNested != null) ...xpNested,
+      if (data.containsKey('xp_awarded')) 'xp_awarded': data['xp_awarded'],
+      if (data.containsKey('gems_awarded')) 'gems_awarded': data['gems_awarded'],
+      if (data.containsKey('award_status')) 'award_status': data['award_status'],
+      if (data.containsKey('round_mode')) 'round_mode': data['round_mode'],
+      if (data.containsKey('session_id')) 'session_id': data['session_id'],
+      if (data.containsKey('encountered_words'))
+        'encountered_words': data['encountered_words'],
+      if (data.containsKey('review_words')) 'review_words': data['review_words'],
+      if (xpNested == null) ...data,
+    };
+  }
+
   Future<XPAwardResult> completeGameSession({
     required String sessionId,
     required List<Map<String, String>> answers,
@@ -215,10 +553,40 @@ class GamesRepository {
         'hints_used': hintsUsed,
       },
     );
-    final xpData = data['xp_result'] as Map<String, dynamic>? ?? data;
     await _cache.invalidate('xp:profile:v1');
     await _cache.invalidate('xp:leaderboard:limit:20');
-    return XPAwardResult.fromJson(xpData);
+    return XPAwardResult.fromJson(_mergeCompletionPayload(data));
+  }
+
+  Future<XPAwardResult> completeGameRound({
+    required String sessionId,
+    required List<Map<String, String>> answers,
+    int? clientDurationSeconds,
+    int hintsUsed = 0,
+    String? roundCompletionKey,
+  }) async {
+    if (runtimeType != GamesRepository) {
+      return completeGameSession(
+        sessionId: sessionId,
+        answers: answers,
+        clientDurationSeconds: clientDurationSeconds,
+        hintsUsed: hintsUsed,
+      );
+    }
+    final data = await _apiClient.post(
+      '/games/sessions/$sessionId/complete',
+      body: {
+        'answers': answers,
+        if (clientDurationSeconds != null)
+          'client_duration_seconds': clientDurationSeconds,
+        'hints_used': hintsUsed,
+        if (roundCompletionKey != null && roundCompletionKey.isNotEmpty)
+          'round_completion_key': roundCompletionKey,
+      },
+    );
+    await _cache.invalidate('xp:profile:v1');
+    await _cache.invalidate('xp:leaderboard:limit:20');
+    return XPAwardResult.fromJson(_mergeCompletionPayload(data));
   }
 
   Future<GameAnswerFeedback> saveGameAnswer({

@@ -967,7 +967,8 @@ class TestGoogleLogin:
                 json={"id_token": "bad-token", "source": "app"},
             )
         assert response.status_code == 401
-        verify_google.assert_awaited_once_with("bad-token", audience=None)
+        verify_google.assert_awaited_once()
+        assert verify_google.await_args.args == ("bad-token",)
 
     async def test_google_login_new_user_created_returns_200(self):
         """A first-time Google sign-in (email_verified=True) creates a new user."""
@@ -982,10 +983,15 @@ class TestGoogleLogin:
         app.dependency_overrides[get_db] = mock_get_db
         transport = ASGITransport(app=app)
 
-        google_info = {"email": "newgoogle@example.com", "email_verified": True, "name": "New Google User"}
+        google_info = {
+            "email": "newgoogle@example.com",
+            "email_verified": True,
+            "name": "New Google User",
+            "google_id": "google-sub-new-1",
+        }
         with patch("app.core.security.verify_google_token", new=AsyncMock(return_value=google_info)), \
-             patch("app.routes.auth._ensure_unique_username", new=AsyncMock(return_value="newgoogleuser")), \
-             patch("app.routes.auth._get_role_id", new=AsyncMock(return_value=None)), \
+             patch("app.core.firebase_auth._generate_unique_username", new=AsyncMock(return_value="newgoogleuser")), \
+             patch("app.core.firebase_auth._get_role_id", new=AsyncMock(return_value=None)), \
              patch(
                  "app.services.starter_reward_service.StarterRewardService.grant_new_user_reward",
                  new=AsyncMock(),
@@ -1001,14 +1007,13 @@ class TestGoogleLogin:
         data = response.json()
         assert "access_token" in data
 
-    async def test_google_login_links_unverified_local_account_when_email_verified(self):
-        """Google vouching for the email (email_verified=True) verifies and links
-        an existing unverified local-only account instead of blocking it (Phase 2.2)."""
+    async def test_google_login_blocks_email_only_auto_merge_into_local_account(self):
+        """An incoming Google login must NEVER auto-merge into an existing local password account purely by email."""
         from app.main import app
         from app.core.database import get_db
 
         local_user = _make_mock_user(is_verified=False, provider=["local"])
-        session = _make_mock_session(scalar_one_or_none_value=local_user)
+        session = _make_mock_session(scalar_one_or_none_side_effect=[None, local_user])
 
         async def mock_get_db():
             yield session
@@ -1016,7 +1021,12 @@ class TestGoogleLogin:
         app.dependency_overrides[get_db] = mock_get_db
         transport = ASGITransport(app=app)
 
-        google_info = {"email": "test@example.com", "email_verified": True, "name": "Test User"}
+        google_info = {
+            "email": "test@example.com",
+            "email_verified": True,
+            "name": "Test User",
+            "google_id": "google-sub-123",
+        }
         with patch("app.core.security.verify_google_token", new=AsyncMock(return_value=google_info)):
             async with AsyncClient(transport=transport, base_url="http://test") as c:
                 response = await c.post(
@@ -1025,14 +1035,88 @@ class TestGoogleLogin:
                 )
         app.dependency_overrides.clear()
 
+        assert response.status_code == 409
+        assert local_user.is_verified is False
+        assert "google" not in local_user.provider
+
+    async def test_google_login_resolves_bound_uid_identity(self):
+        """Matching `(provider, provider_uid)` in `user_identities` logs in exact owner."""
+        from types import SimpleNamespace
+        from app.main import app
+        from app.core.database import get_db
+
+        oauth_user = _make_mock_user(is_verified=True, provider=["google"])
+        bound_identity = SimpleNamespace(
+            user_id=oauth_user.id,
+            provider="google",
+            provider_uid="firebase-uid-777",
+            email_at_link=oauth_user.email,
+        )
+        session = _make_mock_session(scalar_one_or_none_side_effect=[bound_identity, oauth_user])
+
+        async def mock_get_db():
+            yield session
+
+        app.dependency_overrides[get_db] = mock_get_db
+        transport = ASGITransport(app=app)
+
+        firebase_claims = {
+            "uid": "firebase-uid-777",
+            "email": oauth_user.email,
+            "email_verified": True,
+            "firebase": {"sign_in_provider": "google.com"},
+        }
+        with patch("app.core.security.verify_google_token", new=AsyncMock(return_value=None)), \
+             patch("app.core.firebase_auth.verify_firebase_token", return_value=firebase_claims):
+            async with AsyncClient(transport=transport, base_url="http://test") as c:
+                response = await c.post(
+                    f"{BASE}/google",
+                    json={"id_token": "firebase-token", "source": "app"},
+                )
+        app.dependency_overrides.clear()
+
         assert response.status_code == 200
-        data = response.json()
-        assert "access_token" in data
-        assert local_user.is_verified is True
+        assert response.json()["email"] == oauth_user.email
+
+    async def test_link_google_explicitly_when_authenticated(self):
+        """Signed-in local user can explicitly bind matching verified Google UID."""
+        from app.core.dependencies import get_current_user
+        from app.core.database import get_db
+        from app.main import app
+
+        local_user = _make_mock_user(is_verified=True, provider=["local"])
+        session = _make_mock_session(scalar_one_or_none_side_effect=[None, None])
+
+        async def mock_get_db():
+            yield session
+
+        async def mock_current_user():
+            return local_user
+
+        app.dependency_overrides[get_db] = mock_get_db
+        app.dependency_overrides[get_current_user] = mock_current_user
+        transport = ASGITransport(app=app)
+
+        google_info = {
+            "email": local_user.email,
+            "email_verified": True,
+            "google_id": "google-sub-linked",
+            "picture": "https://example.com/pic.jpg",
+        }
+        with patch("app.core.security.verify_google_token", new=AsyncMock(return_value=google_info)):
+            async with AsyncClient(transport=transport, base_url="http://test") as c:
+                response = await c.post(
+                    f"{BASE}/link-google",
+                    json={"id_token": "good-token", "source": "app"},
+                )
+        app.dependency_overrides.clear()
+
+        assert response.status_code == 200
         assert "google" in local_user.provider
+        session.add.assert_called_once()
 
     async def test_google_login_local_account_blocked_when_email_not_verified(self):
-        """If Google has NOT verified the email, an unverified local account stays blocked."""
+        """If Google has NOT verified the email, login is rejected."""
         from app.main import app
         from app.core.database import get_db
 
@@ -1045,7 +1129,12 @@ class TestGoogleLogin:
         app.dependency_overrides[get_db] = mock_get_db
         transport = ASGITransport(app=app)
 
-        google_info = {"email": "test@example.com", "email_verified": False, "name": "Test User"}
+        google_info = {
+            "email": "test@example.com",
+            "email_verified": False,
+            "name": "Test User",
+            "google_id": "google-sub-unverified",
+        }
         with patch("app.core.security.verify_google_token", new=AsyncMock(return_value=google_info)):
             async with AsyncClient(transport=transport, base_url="http://test") as c:
                 response = await c.post(
@@ -1069,7 +1158,12 @@ class TestGoogleLogin:
         app.dependency_overrides[get_db] = mock_get_db
         transport = ASGITransport(app=app)
 
-        google_info = {"email": "stranger@example.com", "email_verified": True, "name": "Stranger"}
+        google_info = {
+            "email": "stranger@example.com",
+            "email_verified": True,
+            "name": "Stranger",
+            "google_id": "google-sub-stranger",
+        }
         with patch("app.core.security.verify_google_token", new=AsyncMock(return_value=google_info)), \
              patch("app.core.config.settings.GOOGLE_ADMIN_CLIENT_ID", "admin-client-id"), \
              patch("app.core.config.Settings.get_admin_role_for_email", return_value=None):

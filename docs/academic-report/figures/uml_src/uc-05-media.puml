@@ -1,0 +1,38 @@
+@startuml
+left to right direction
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam nodesep 18
+skinparam ranksep 40
+
+actor "Guest" as Guest
+actor "Learner" as Learner
+
+Guest <|-- Learner
+
+rectangle "Nhóm 5: Tài nguyên Đa phương tiện Mở (UC26–UC29)" {
+  usecase "UC26: Học qua Video YouTube\nkèm phụ đề và dịch ngữ cảnh" as UC26
+  usecase "UC27: Đọc tin tức CEFR\nvà làm bài kiểm tra đọc hiểu" as UC27
+  usecase "UC28: Nghe Podcast tiếng Anh\nvà xem bản ghi nội dung" as UC28
+  usecase "UC29: Đọc sách điện tử cổ điển\nvà làm bài kiểm tra đọc" as UC29
+}
+
+actor "Cloud LLM Providers" as LLM <<External>>
+actor "YouTube / News /\nPodcast / Gutendex" as MediaExt <<External>>
+
+Guest -- UC26
+Guest -- UC27
+Guest -- UC29
+Learner -- UC28
+
+UC26 -- LLM
+UC26 -- MediaExt
+UC27 -- MediaExt
+UC28 -- MediaExt
+UC29 -- MediaExt
+@enduml

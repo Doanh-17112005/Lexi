@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/theme/app_theme.dart';
+import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
+import 'package:lexilingo_app/features/games/presentation/widgets/game_answer_explanation.dart';
 import '../../domain/entities/news_entities.dart';
 import '../providers/news_provider.dart';
 
@@ -53,12 +55,13 @@ class _NewsQuizScreenState extends State<NewsQuizScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
     final cefrColor = _cefrColor(widget.article.cefrLevel);
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight),
       appBar: AppBar(
         title: Text('newsQuiz.title'.tr()),
         leading: IconButton(
@@ -513,30 +516,42 @@ class _NewsQuizScreenState extends State<NewsQuizScreen>
                       ),
                     ],
                   ),
-                  if (!isCorrect) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'newsQuiz.correct'.tr(
-                        namedArgs: {'answer': q.options[q.correctIndex]},
-                      ),
-                      style: const TextStyle(
-                        color: AppColors.greenSuccessBright,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                  if (q.explanation.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      q.explanation,
-                      style: TextStyle(
-                        color: isDark ? Colors.white38 : AppColors.textGrey,
-                        fontSize: 12,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  ],
+                  const SizedBox(height: 10),
+                  Builder(
+                    builder: (context) {
+                      final correctOpt =
+                          (q.correctIndex >= 0 &&
+                              q.correctIndex < q.options.length)
+                          ? q.options[q.correctIndex]
+                          : '';
+                      final selectedOpt =
+                          (userAnswer != null &&
+                              userAnswer >= 0 &&
+                              userAnswer < q.options.length)
+                          ? q.options[userAnswer]
+                          : '';
+                      final structured = buildStructuredExerciseExplanation(
+                        question: q.question,
+                        correctAnswer: correctOpt,
+                        userAnswer: selectedOpt,
+                        isCorrect: isCorrect,
+                        rawExplanation: q.explanation,
+                        grammarTopic: q.type,
+                        options: q.options,
+                        cefrLevel: widget.article.cefrLevel,
+                        sourceContextLabel: widget.article.title,
+                      );
+                      return GameAnswerExplanationCard(
+                        isCorrect: isCorrect,
+                        selectedAnswer: selectedOpt,
+                        correctAnswer: correctOpt,
+                        explanation: structured,
+                        fallbackRule: q.explanation,
+                        fallbackExample: structured.completeSentence,
+                        questionPrompt: q.question,
+                      );
+                    },
+                  ),
                 ],
               ),
             );

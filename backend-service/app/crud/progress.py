@@ -8,8 +8,10 @@ from sqlalchemy import select, func, and_, desc, case
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.progress import UserCourseProgress, LessonCompletion
+from app.models.progress import UserCourseProgress, LessonCompletion, Streak
 from app.models.course import Course, Unit, Lesson
+from app.models.user import User
+from app.models.gamification import UserAchievement
 from app.services.content_publication_policy import is_lesson_learner_visible
 
 
@@ -377,12 +379,38 @@ class ProgressCRUD:
         )
         lessons_completed = lessons_result.scalar() or 0
 
+        # Authoritative user XP from User.total_xp (includes games, vocab, books, lessons)
+        user_xp_result = await db.execute(
+            select(User.total_xp).where(User.id == user_id)
+        )
+        user_total_xp = user_xp_result.scalar() or 0
+        course_xp = int(row.total_xp or 0)
+        effective_xp = max(int(user_total_xp), course_xp)
+
+        # Streak data from Streak table
+        streak_result = await db.execute(
+            select(Streak.current_streak, Streak.longest_streak).where(
+                Streak.user_id == user_id
+            )
+        )
+        streak_row = streak_result.first()
+        current_streak = int(streak_row.current_streak or 0) if streak_row else 0
+        longest_streak = int(streak_row.longest_streak or 0) if streak_row else 0
+
+        # Achievements unlocked count
+        ach_result = await db.execute(
+            select(func.count(UserAchievement.id)).where(
+                UserAchievement.user_id == user_id
+            )
+        )
+        achievements_unlocked = int(ach_result.scalar() or 0)
+
         return {
-            'total_xp': int(row.total_xp or 0),
+            'total_xp': effective_xp,
             'courses_enrolled': int(row.courses_enrolled or 0),
             'courses_completed': int(row.courses_completed or 0),
             'lessons_completed': lessons_completed,
-            'current_streak': 0,
-            'longest_streak': 0,
-            'achievements_unlocked': 0,
+            'current_streak': current_streak,
+            'longest_streak': longest_streak,
+            'achievements_unlocked': achievements_unlocked,
         }

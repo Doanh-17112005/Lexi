@@ -8,26 +8,36 @@ import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
-import 'package:record/record.dart';
+import 'package:lexilingo_app/core/services/content_bank_service.dart';
+import 'package:lexilingo_app/core/services/web_tts_helper.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/cefr_badge.dart';
 import 'package:lexilingo_app/core/widgets/lottie_animation_widget.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
+import 'package:lexilingo_app/features/voice/data/datasources/web_speech_recognition.dart'
+    if (dart.library.io) 'package:lexilingo_app/features/voice/data/datasources/web_speech_recognition_stub.dart';
 import 'package:lexilingo_app/features/voice/presentation/providers/voice_provider.dart';
-import 'package:lexilingo_app/features/voice/presentation/widgets/record_button.dart';
 import 'package:lexilingo_app/features/voice/presentation/widgets/pronunciation_score_card.dart';
+import 'package:lexilingo_app/features/voice/presentation/widgets/record_button.dart';
+import 'package:record/record.dart';
 
-/// Voice Practice Screen
-/// Allows users to practice pronunciation by:
-/// 1. Listening to the target phrase (TTS)
-/// 2. Recording their pronunciation (STT)
-/// 3. Getting pronunciation assessment
+/// 12-Mode Speaking Studio Screen backed by Unified Content Engine.
 class VoicePracticeScreen extends StatefulWidget {
   final String? initialPhrase;
   final String? language;
+  final String? initialMode;
+  final String? initialCefr;
+  final ContentBankService? contentBankService;
+  final bool? initialRecorderPermission;
 
   const VoicePracticeScreen({
     super.key,
     this.initialPhrase,
     this.language = 'en',
+    this.initialMode,
+    this.initialCefr,
+    this.contentBankService,
+    this.initialRecorderPermission,
   });
 
   @override
@@ -36,49 +46,123 @@ class VoicePracticeScreen extends StatefulWidget {
 
 class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
   static const Duration _maxRecordingDuration = Duration(seconds: 20);
+  static const List<double> _speedOptions = [0.75, 1.0, 1.25];
 
   final TextEditingController _phraseController = TextEditingController();
+  final TextEditingController _manualTranscriptController =
+      TextEditingController();
   final AudioRecorder _recorder = AudioRecorder();
   final AudioPlayer _player = AudioPlayer();
 
+  late final ContentBankService _contentBank;
+  late String _selectedMode;
+  late String _selectedCefr;
+  String _selectedTopic = 'All';
+  double _playbackSpeed = 1.0;
+  bool _showVietnamese = true;
+  bool _showCustomPromptField = false;
+
+  // Adaptive session queue
+  List<ContentBankItem> _sessionItems = [];
+  int _currentIndex = 0;
+  final Set<String> _seenPromptIds = {};
+  final List<ContentBankItem> _mistakePrompts = [];
+  bool _reviewMistakesMode = false;
+  String? _activeSessionId;
+  String? _poolNotice;
+  bool _isLoadingSession = false;
+
+  // Recording / Playback state
   Timer? _recordingTimer;
   StreamSubscription<PlayerState>? _playerStateSub;
   Duration _recordingDuration = Duration.zero;
   bool _isRecording = false;
-  bool _isPlaying = false;
+  bool _isPlayingExample = false;
+  bool _isPlayingOwnRecording = false;
   bool _isProcessing = false;
   bool _isPreparingExample = false;
   bool _hasRecorderPermission = false;
   Uint8List? _lastRecordingAudioData;
   String _lastRecordingFilename = 'recording.wav';
+  WebSpeechRecognition? _webSpeech;
+  StreamSubscription<WebSpeechResult>? _webSpeechSub;
+  String _webTranscript = '';
 
-  bool get _isBusy => _isProcessing || _isPreparingExample;
+  bool get _isBusy => _isProcessing || _isPreparingExample || _isLoadingSession;
 
-  // Sample phrases for practice
-  final List<String> _samplePhrases = [
-    "Hello, how are you today?",
-    "Nice to meet you!",
-    "What is your name?",
-    "I love learning languages.",
-    "The weather is beautiful today.",
-    "Can you help me please?",
-    "Thank you very much!",
-    "Good morning, everyone!",
-  ];
+  ContentBankItem? get _currentPrompt {
+    final list = _activeQueue;
+    if (list.isEmpty || _currentIndex < 0 || _currentIndex >= list.length) {
+      return null;
+    }
+    return list[_currentIndex];
+  }
+
+  List<ContentBankItem> get _activeQueue =>
+      _reviewMistakesMode ? _mistakePrompts : _sessionItems;
+
+  SpeakingModeInfo get _currentModeInfo => kSpeakingStudioModes.firstWhere(
+    (m) => m.id == _selectedMode,
+    orElse: () => kSpeakingStudioModes.first,
+  );
 
   @override
   void initState() {
     super.initState();
-    _phraseController.text = widget.initialPhrase ?? _samplePhrases.first;
-    _checkPermission();
+    _contentBank = widget.contentBankService ?? ContentBankService();
 
-    _playerStateSub = _player.playerStateStream.listen((state) {
-      if (state.processingState == ProcessingState.completed) {
-        if (!mounted) return;
-        setState(() => _isPlaying = false);
-        context.read<VoiceProvider>().onPlaybackComplete();
-      }
-    });
+    final validModes = kSpeakingStudioModes.map((m) => m.id).toSet();
+    _selectedMode =
+        (widget.initialMode != null && validModes.contains(widget.initialMode))
+        ? widget.initialMode!
+        : 'read_aloud';
+
+    final upperCefr = widget.initialCefr?.trim().toUpperCase();
+    _selectedCefr = (upperCefr != null && kCefrLevels.contains(upperCefr))
+        ? upperCefr
+        : 'All';
+
+    if (widget.initialPhrase != null &&
+        widget.initialPhrase!.trim().isNotEmpty) {
+      _phraseController.text = widget.initialPhrase!.trim();
+    }
+
+    if (widget.initialRecorderPermission != null) {
+      _hasRecorderPermission = widget.initialRecorderPermission!;
+    } else {
+      unawaited(_checkPermission());
+    }
+
+    try {
+      _playerStateSub = _player.playerStateStream.listen((state) {
+        if (state.processingState == ProcessingState.completed) {
+          if (!mounted) return;
+          setState(() {
+            _isPlayingExample = false;
+            _isPlayingOwnRecording = false;
+          });
+          _safeVoiceProvider()?.onPlaybackComplete();
+        }
+      });
+    } catch (_) {
+      // Headless VM tests may not register just_audio platform channels.
+    }
+
+    unawaited(
+      _loadAdaptivePrompts(
+        preserveInitialPhrase:
+            widget.initialPhrase != null &&
+            widget.initialPhrase!.trim().isNotEmpty,
+      ),
+    );
+  }
+
+  VoiceProvider? _safeVoiceProvider() {
+    try {
+      return context.read<VoiceProvider>();
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _checkPermission() async {
@@ -92,13 +176,117 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
     }
   }
 
+  Future<void> _loadAdaptivePrompts({
+    bool excludeCurrent = false,
+    bool preserveInitialPhrase = false,
+  }) async {
+    if (excludeCurrent) {
+      for (final item in _sessionItems) {
+        _seenPromptIds.add(item.id);
+      }
+    }
+
+    setState(() {
+      _isLoadingSession = true;
+      _reviewMistakesMode = false;
+    });
+
+    final resp = await _contentBank.fetchAdaptiveSession(
+      count: 8,
+      skill: 'speaking',
+      contentType: 'speaking',
+      subMode: _selectedMode,
+      cefr: _selectedCefr == 'All' ? null : _selectedCefr,
+      topic: _selectedTopic == 'All' ? null : _selectedTopic,
+      excludeIds: _seenPromptIds.toList(),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _isLoadingSession = false;
+      _activeSessionId = resp.sessionId;
+      _poolNotice = resp.poolNotice;
+      _sessionItems = resp.items;
+      _currentIndex = 0;
+      if (!preserveInitialPhrase) {
+        _phraseController.text = resp.items.isNotEmpty
+            ? resp.items.first.promptEn
+            : '';
+      }
+      _lastRecordingAudioData = null;
+      _manualTranscriptController.clear();
+    });
+    _safeVoiceProvider()?.clearResults();
+  }
+
+  void _selectPromptAt(int index) {
+    final queue = _activeQueue;
+    if (index < 0 || index >= queue.length) return;
+    _stopAllAudio();
+    setState(() {
+      _currentIndex = index;
+      _phraseController.text = queue[index].promptEn;
+      _lastRecordingAudioData = null;
+      _webTranscript = '';
+      _manualTranscriptController.clear();
+    });
+    _safeVoiceProvider()?.clearResults();
+  }
+
+  void _nextPrompt() {
+    if (_isBusy || _isRecording) return;
+    final queue = _activeQueue;
+    if (queue.isEmpty) {
+      unawaited(_loadAdaptivePrompts(excludeCurrent: true));
+      return;
+    }
+    if (_currentIndex + 1 < queue.length) {
+      _selectPromptAt(_currentIndex + 1);
+    } else if (_reviewMistakesMode) {
+      _selectPromptAt(0);
+    } else {
+      unawaited(_loadAdaptivePrompts(excludeCurrent: true));
+    }
+  }
+
+  void _previousPrompt() {
+    if (_isBusy || _isRecording) return;
+    if (_currentIndex > 0) {
+      _selectPromptAt(_currentIndex - 1);
+    }
+  }
+
+  void _toggleReviewMistakes() {
+    if (_mistakePrompts.isEmpty) return;
+    _stopAllAudio();
+    setState(() {
+      _reviewMistakesMode = !_reviewMistakesMode;
+      _currentIndex = 0;
+      final q = _activeQueue;
+      if (q.isNotEmpty) {
+        _phraseController.text = q.first.promptEn;
+      }
+      _lastRecordingAudioData = null;
+      _manualTranscriptController.clear();
+    });
+    _safeVoiceProvider()?.clearResults();
+  }
+
   @override
   void dispose() {
     _phraseController.dispose();
+    _manualTranscriptController.dispose();
     _playerStateSub?.cancel();
-    _recorder.dispose();
-    _player.dispose();
+    _webSpeechSub?.cancel();
+    _webSpeech?.dispose();
     _recordingTimer?.cancel();
+    try {
+      _recorder.dispose();
+    } catch (_) {}
+    try {
+      _player.dispose();
+    } catch (_) {}
+    WebTtsHelper.stop();
     super.dispose();
   }
 
@@ -107,15 +295,16 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
       _showError('voice.enterPhraseFirst'.tr());
       return;
     }
-
     if (_isBusy) return;
-    if (_isPlaying) _stopPlaying();
+    _stopAllAudio();
 
     if (!_hasRecorderPermission) {
       await _checkPermission();
       if (!mounted) return;
       if (!_hasRecorderPermission) {
-        _showError('voice.microphonePermissionDenied'.tr());
+        _showError(
+          'Micro đang bị chặn. Vui lòng cấp quyền micro trên trình duyệt theo hướng dẫn bên trên.',
+        );
         return;
       }
     }
@@ -136,6 +325,23 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
       );
 
       if (!mounted) return;
+
+      if (kIsWeb && WebSpeechRecognition.isSupported) {
+        _webTranscript = '';
+        _webSpeechSub?.cancel();
+        _webSpeech ??= WebSpeechRecognition();
+        final langCode = (widget.language == 'vi') ? 'vi-VN' : 'en-US';
+        _webSpeechSub = _webSpeech!
+            .startListening(language: langCode, continuous: true)
+            .listen(
+              (result) {
+                if (result.transcript.trim().isNotEmpty) {
+                  _webTranscript = result.transcript;
+                }
+              },
+              onError: (_) {},
+            );
+      }
 
       setState(() {
         _isRecording = true;
@@ -161,7 +367,10 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
       if (msg.contains('notallowed') ||
           msg.contains('permission') ||
           msg.contains('denied')) {
-        _showError('voice.microphonePermissionDenied'.tr());
+        setState(() => _hasRecorderPermission = false);
+        _showError(
+          'Quyền micro bị từ chối. Hãy mở biểu tượng ổ khóa cạnh URL Chrome để bật lại Micro.',
+        );
       } else {
         _showError('voice.failedToStartRecording'.tr(namedArgs: {'error': '$e'}));
       }
@@ -172,6 +381,9 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
     if (!_isRecording) return;
 
     _recordingTimer?.cancel();
+    if (kIsWeb) {
+      _webSpeech?.stopListening();
+    }
     setState(() {
       _isRecording = false;
       _isProcessing = true;
@@ -179,7 +391,6 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
 
     try {
       final path = await _recorder.stop();
-
       if (!mounted) return;
 
       if (path != null) {
@@ -189,11 +400,17 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
           _lastRecordingAudioData = audioData;
           _lastRecordingFilename = 'recording.wav';
           await _assessPronunciation(audioData, _lastRecordingFilename);
+        } else if (kIsWeb && _webTranscript.trim().isNotEmpty) {
+          await _evaluateTranscript(_webTranscript);
+          if (mounted) setState(() => _isProcessing = false);
         } else {
           setState(() => _isProcessing = false);
           context.read<VoiceProvider>().resetState();
           _showError('voice.recordedAudioUnreadable'.tr());
         }
+      } else if (kIsWeb && _webTranscript.trim().isNotEmpty) {
+        await _evaluateTranscript(_webTranscript);
+        if (mounted) setState(() => _isProcessing = false);
       } else {
         setState(() => _isProcessing = false);
         context.read<VoiceProvider>().resetState();
@@ -211,6 +428,34 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
     }
   }
 
+  Future<void> _evaluateTranscript(String transcript) async {
+    final targetText = _phraseController.text.trim();
+    if (targetText.isEmpty) {
+      _showError('voice.enterPhraseFirst'.tr());
+      return;
+    }
+    setState(() => _isProcessing = true);
+    try {
+      final provider = context.read<VoiceProvider>();
+      final prompt = _currentPrompt;
+      final score = await provider.assessPronunciationFromTranscript(
+        userTranscript: transcript,
+        targetText: targetText,
+        subMode: _selectedMode,
+        cefrLevel: prompt?.cefrLevel ??
+            (_selectedCefr == 'All' ? 'B1' : _selectedCefr),
+        targetIpa: prompt?.ipa,
+        contentItemId: prompt?.id,
+        sessionId: _activeSessionId,
+      );
+      if (score != null && score.overallScore < 70 && prompt != null) {
+        _captureMistake(prompt);
+      }
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
+    }
+  }
+
   Future<void> _assessPronunciation(
     Uint8List audioData,
     String filename,
@@ -225,100 +470,182 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
 
     try {
       final provider = context.read<VoiceProvider>();
-      await provider.assessPronunciation(
+      final prompt = _currentPrompt;
+      final cefr =
+          prompt?.cefrLevel ?? (_selectedCefr == 'All' ? 'B1' : _selectedCefr);
+      final score = await provider.assessPronunciation(
         audioData: audioData,
         filename: filename,
         targetText: targetText,
         language: widget.language,
+        subMode: _selectedMode,
+        cefrLevel: cefr,
+        targetIpa: prompt?.ipa,
+        contentItemId: prompt?.id,
+        sessionId: _activeSessionId,
       );
-    } catch (e) {
-      if (mounted) _showError('voice.assessmentFailed'.tr());
+      if (score == null && kIsWeb && _webTranscript.trim().isNotEmpty) {
+        await _evaluateTranscript(_webTranscript);
+      } else if (score != null && score.overallScore < 70 && prompt != null) {
+        _captureMistake(prompt);
+      } else if (score == null && provider.hasError) {
+        provider.resetState();
+        if (mounted) {
+          _showError(
+            'Chưa nhận diện được giọng nói. Vui lòng nói to, rõ hơn vào micro và thử lại.',
+          );
+        }
+      }
+    } catch (_) {
+      if (kIsWeb && _webTranscript.trim().isNotEmpty && mounted) {
+        await _evaluateTranscript(_webTranscript);
+      } else if (mounted) {
+        _showError('voice.assessmentFailed'.tr());
+      }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
   }
 
+  void _captureMistake(ContentBankItem prompt) {
+    if (_mistakePrompts.any((m) => m.id == prompt.id)) return;
+    setState(() => _mistakePrompts.add(prompt));
+  }
+
   Future<void> _playExample() async {
-    if (_phraseController.text.trim().isEmpty) {
+    final textToSpeak = _phraseController.text.trim();
+    if (textToSpeak.isEmpty) {
       _showError('voice.enterPhraseFirst'.tr());
       return;
     }
 
-    if (_isPlaying) {
-      _stopPlaying();
+    if (_isPlayingExample) {
+      _stopAllAudio();
       return;
     }
 
+    _stopAllAudio();
     setState(() => _isPreparingExample = true);
 
     final provider = context.read<VoiceProvider>();
-    final result = await provider.synthesizeAndPlay(
-      text: _phraseController.text.trim(),
-    );
+    final result = await provider.synthesizeAndPlay(text: textToSpeak);
     if (!mounted) return;
 
     if (result != null && result.audioData.isNotEmpty) {
       try {
-        if (kIsWeb) {
-          final isWav = result.audioData.length >= 4 &&
-              result.audioData[0] == 0x52 &&
-              result.audioData[1] == 0x49 &&
-              result.audioData[2] == 0x46 &&
-              result.audioData[3] == 0x46;
-          final audioUri = Uri.dataFromBytes(
-            result.audioData,
-            mimeType: isWav ? 'audio/wav' : 'audio/mpeg',
-          ).toString();
-          await _player.setUrl(audioUri);
-        } else {
-          final directory = await getTemporaryDirectory();
-          final file = File('${directory.path}/tts_audio.wav');
-          await file.writeAsBytes(result.audioData);
-          await _player.setFilePath(file.path);
-        }
-        await _player.play();
-
+        await _playBytes(result.audioData, speed: _playbackSpeed);
         if (!mounted) return;
         setState(() {
-          _isPlaying = true;
+          _isPlayingExample = true;
           _isPreparingExample = false;
         });
+        return;
       } catch (e) {
         if (!mounted) return;
         provider.resetState();
         setState(() => _isPreparingExample = false);
         _showError('voice.failedToPlayAudio'.tr(namedArgs: {'error': '$e'}));
+        return;
       }
-    } else {
-      final errMsg = provider.errorMessage;
+    }
+
+    if (kIsWeb && WebTtsHelper.isSupported) {
       provider.resetState();
-      setState(() => _isPreparingExample = false);
-      if (errMsg != null && errMsg.isNotEmpty) {
-        _showError(errMsg);
+      if (mounted) {
+        setState(() {
+          _isPlayingExample = true;
+          _isPreparingExample = false;
+        });
       }
+      final langCode = (widget.language == 'vi') ? 'vi-VN' : 'en-US';
+      final ok = await WebTtsHelper.speak(
+        textToSpeak,
+        lang: langCode,
+        rate: _playbackSpeed,
+      );
+      if (!mounted) return;
+      setState(() => _isPlayingExample = false);
+      provider.onPlaybackComplete();
+      if (!ok) {
+        _showError('Không thể phát âm thanh mẫu trên trình duyệt.');
+      }
+      return;
+    }
+
+    final errMsg = provider.errorMessage;
+    provider.resetState();
+    setState(() => _isPreparingExample = false);
+    if (errMsg != null && errMsg.isNotEmpty) {
+      _showError(errMsg);
     }
   }
 
-  void _stopPlaying() {
-    _player.stop();
-    setState(() => _isPlaying = false);
-    context.read<VoiceProvider>().onPlaybackComplete();
+  Future<void> _playOwnRecording() async {
+    final audioData = _lastRecordingAudioData;
+    if (audioData == null || audioData.isEmpty) return;
+
+    if (_isPlayingOwnRecording) {
+      _stopAllAudio();
+      return;
+    }
+
+    _stopAllAudio();
+    try {
+      await _playBytes(audioData, speed: 1.0);
+      if (!mounted) return;
+      setState(() => _isPlayingOwnRecording = true);
+    } catch (e) {
+      _showError('Không thể phát lại bản ghi âm của bạn: $e');
+    }
   }
 
-  void _selectRandomPhrase() {
-    if (_isBusy || _isRecording) return;
-    final random = (_samplePhrases.toList()..shuffle()).first;
-    setState(() {
-      _phraseController.text = random;
-      _lastRecordingAudioData = null;
-    });
-    context.read<VoiceProvider>().clearResults();
+  Future<void> _playBytes(Uint8List bytes, {required double speed}) async {
+    if (kIsWeb) {
+      final isWav =
+          bytes.length >= 4 &&
+          bytes[0] == 0x52 &&
+          bytes[1] == 0x49 &&
+          bytes[2] == 0x46 &&
+          bytes[3] == 0x46;
+      final audioUri = Uri.dataFromBytes(
+        bytes,
+        mimeType: isWav ? 'audio/wav' : 'audio/mpeg',
+      ).toString();
+      await _player.setUrl(audioUri);
+    } else {
+      final directory = await getTemporaryDirectory();
+      final file = File(
+        '${directory.path}/studio_playback_${DateTime.now().millisecondsSinceEpoch}.wav',
+      );
+      await file.writeAsBytes(bytes);
+      await _player.setFilePath(file.path);
+    }
+    await _player.setSpeed(speed);
+    await _player.play();
+  }
+
+  void _stopAllAudio() {
+    try {
+      _player.stop();
+    } catch (_) {}
+    WebTtsHelper.stop();
+    if (mounted) {
+      setState(() {
+        _isPlayingExample = false;
+        _isPlayingOwnRecording = false;
+      });
+    }
+    _safeVoiceProvider()?.onPlaybackComplete();
   }
 
   Future<void> _retryAssessment() async {
     final audioData = _lastRecordingAudioData;
     if (audioData == null || audioData.isEmpty) {
-      _showError('voice.noRecordedAudioReturned'.tr());
+      if (_webTranscript.trim().isNotEmpty) {
+        await _evaluateTranscript(_webTranscript);
+      } else {
+        _showError('voice.noRecordedAudioReturned'.tr());
+      }
       return;
     }
 
@@ -349,192 +676,182 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
     return file.readAsBytes();
   }
 
-  Widget _buildGuideCard(BuildContext context, VoiceProvider voiceProvider) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.primary.withValues(alpha: 0.12),
-            AppColors.accentMint.withValues(alpha: 0.08),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.12)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(Icons.lightbulb_outline, color: AppColors.primary),
+  @override
+  Widget build(BuildContext context) {
+    final u = context.universe;
+    return Scaffold(
+      backgroundColor: u.isChristmasWinter ? Colors.transparent : null,
+      appBar: AppBar(
+        title: const Text('Speaking Studio (12 Chế độ)'),
+        actions: [
+          if (_mistakePrompts.isNotEmpty)
+            TextButton.icon(
+              onPressed: _isBusy || _isRecording ? null : _toggleReviewMistakes,
+              icon: Icon(
+                _reviewMistakesMode
+                    ? Icons.close_rounded
+                    : Icons.history_edu_rounded,
+                size: 18,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'voice.instructions'.tr(),
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    height: 1.45,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+              label: Text(
+                _reviewMistakesMode
+                    ? 'Quay lại luyện tập'
+                    : 'Ôn lỗi (${_mistakePrompts.length})',
               ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _buildStepChip(
-                context,
-                number: 1,
-                icon: Icons.volume_up,
-                label: 'voice.listen'.tr(),
-                active: _isPreparingExample || _isPlaying,
-                done: voiceProvider.lastAudioSynthesis != null,
-              ),
-              _buildStepChip(
-                context,
-                number: 2,
-                icon: Icons.mic,
-                label: 'voice.speak'.tr(),
-                active: _isRecording,
-                done: _lastRecordingAudioData != null,
-              ),
-              _buildStepChip(
-                context,
-                number: 3,
-                icon: Icons.insights,
-                label: 'voice.pronunciation'.tr(),
-                active: _isProcessing,
-                done: voiceProvider.lastPronunciationScore != null,
-              ),
-            ],
+            ),
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: _isBusy || _isRecording
+                ? null
+                : () => _loadAdaptivePrompts(excludeCurrent: true),
+            tooltip: 'Đổi chủ đề / bộ câu mới',
           ),
         ],
+      ),
+      body: Consumer<VoiceProvider>(
+        builder: (context, voiceProvider, _) {
+          return Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildStudioHeaderCard(context, voiceProvider),
+                    const SizedBox(height: 14),
+                    _buildModeSelector(context),
+                    const SizedBox(height: 12),
+                    _buildCefrAndTopicFilters(context),
+                    if (_poolNotice != null && _poolNotice!.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      _buildNoticeBanner(context, _poolNotice!),
+                    ],
+                    const SizedBox(height: 14),
+                    _buildPromptCard(context, voiceProvider),
+                    const SizedBox(height: 14),
+                    _buildListenAndPlaybackBar(context),
+                    const SizedBox(height: 16),
+                    _buildRecordingSection(context, voiceProvider),
+                    if (voiceProvider.hasError &&
+                        voiceProvider.errorMessage != null) ...[
+                      const SizedBox(height: 14),
+                      _buildErrorCard(context, voiceProvider),
+                    ],
+                    if (voiceProvider.lastPronunciationScore != null) ...[
+                      const SizedBox(height: 18),
+                      PronunciationScoreCard(
+                        score: voiceProvider.lastPronunciationScore!,
+                        onTryAgain: () {
+                          setState(() => _lastRecordingAudioData = null);
+                          voiceProvider.clearResults();
+                        },
+                        onListenExample: _playExample,
+                        onNextPrompt: _nextPrompt,
+                      ),
+                    ],
+                    const SizedBox(height: 28),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildStepChip(
-    BuildContext context, {
-    required int number,
-    required IconData icon,
-    required String label,
-    required bool active,
-    required bool done,
-  }) {
-    final color = done
-        ? AppColors.greenSuccessBright
-        : active
-        ? AppColors.primary
-        : AppColors.textGrey;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: done || active ? 0.12 : 0.08),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.22)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '$number',
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: color,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Icon(done ? Icons.check_circle : icon, size: 16, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPhraseSection(
+  Widget _buildStudioHeaderCard(
     BuildContext context,
     VoiceProvider voiceProvider,
   ) {
-    final selectedPhrase = _phraseController.text.trim();
+    final u = context.universe;
+    final modeInfo = _currentModeInfo;
+    final guideExpression = _isRecording
+        ? OtterExpression.listening
+        : (_isProcessing ? OtterExpression.thinking : OtterExpression.happy);
 
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: u.isChristmasWinter
+              ? [
+                  u.midnightBlue.withValues(alpha: 0.12),
+                  u.pineGreen.withValues(alpha: 0.10),
+                ]
+              : [
+                  AppColors.primary.withValues(alpha: 0.12),
+                  AppColors.accentMint.withValues(alpha: 0.08),
+                ],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: u.isChristmasWinter
+              ? u.frostBorder
+              : AppColors.primary.withValues(alpha: 0.15),
+        ),
+      ),
+      child: Row(
+        children: [
+          OtterMascotWidget(
+            expression: guideExpression,
+            santaCostume: u.isChristmasWinter,
+            size: 46,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${modeInfo.labelEn} · ${modeInfo.labelVi}',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  modeInfo.descriptionVi,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildModeSelector(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TextField(
-          controller: _phraseController,
-          enabled: !_isRecording && !_isBusy,
-          maxLines: 3,
-          decoration: InputDecoration(
-            labelText: 'voice.phraseToPractice'.tr(),
-            hintText: 'voice.enterPhraseHint'.tr(),
-            filled: true,
-            fillColor: Theme.of(context).cardColor,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-            prefixIcon: const Icon(Icons.short_text),
-            suffixIcon: IconButton(
-              icon: const Icon(Icons.clear),
-              onPressed: _isRecording || _isBusy
-                  ? null
-                  : () {
-                      _phraseController.clear();
-                      _lastRecordingAudioData = null;
-                      voiceProvider.clearResults();
-                    },
-            ),
+        Text(
+          '12 Chế độ luyện nói',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
           ),
-          onChanged: (_) {
-            _lastRecordingAudioData = null;
-            voiceProvider.clearResults();
-          },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
-            children: _samplePhrases.take(4).map((phrase) {
-              final selected = phrase == selectedPhrase;
+            children: kSpeakingStudioModes.map((mode) {
+              final selected = mode.id == _selectedMode;
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
-                child: ActionChip(
-                  label: Text(phrase),
-                  avatar: selected ? const Icon(Icons.check, size: 16) : null,
-                  backgroundColor: selected
-                      ? AppColors.primary.withValues(alpha: 0.12)
-                      : Theme.of(context).cardColor,
-                  side: BorderSide(
-                    color: selected
-                        ? AppColors.primary.withValues(alpha: 0.35)
-                        : AppColors.grey300,
-                  ),
-                  onPressed: _isRecording || _isBusy
+                child: ChoiceChip(
+                  label: Text(mode.labelEn),
+                  selected: selected,
+                  onSelected: _isBusy || _isRecording
                       ? null
-                      : () {
-                          setState(() {
-                            _phraseController.text = phrase;
-                            _lastRecordingAudioData = null;
-                          });
-                          voiceProvider.clearResults();
+                      : (_) {
+                          setState(() => _selectedMode = mode.id);
+                          unawaited(_loadAdaptivePrompts());
                         },
                 ),
               );
@@ -545,52 +862,366 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
     );
   }
 
-  Widget _buildListenControls(BuildContext context) {
-    return Row(
+  Widget _buildCefrAndTopicFilters(BuildContext context) {
+    final cefrChoices = ['All', ...kCefrLevels];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: ElevatedButton.icon(
-            onPressed: _isRecording || _isProcessing || _isPreparingExample
-                ? null
-                : (_isPlaying ? _stopPlaying : _playExample),
-            icon: _isPreparingExample
-                ? SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Theme.of(context).colorScheme.surface,
-                    ),
-                  )
-                : Icon(_isPlaying ? Icons.stop : Icons.volume_up),
-            label: Text(
-              _isPreparingExample
-                  ? 'voice.processing'.tr()
-                  : (_isPlaying
-                        ? 'voice.stop'.tr()
-                        : 'voice.listenToExample'.tr()),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              minimumSize: const Size.fromHeight(50),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              const Text(
+                'CEFR: ',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
               ),
-            ),
+              ...cefrChoices.map((lvl) {
+                final selected = _selectedCefr == lvl;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(lvl),
+                    selected: selected,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: _isBusy || _isRecording
+                        ? null
+                        : (_) {
+                            setState(() => _selectedCefr = lvl);
+                            unawaited(_loadAdaptivePrompts());
+                          },
+                  ),
+                );
+              }),
+            ],
           ),
         ),
-        const SizedBox(width: 10),
-        IconButton(
-          onPressed: _isRecording || _isBusy ? null : _selectRandomPhrase,
-          icon: const Icon(Icons.shuffle),
-          tooltip: 'voice.randomPhrase'.tr(),
-          style: IconButton.styleFrom(
-            backgroundColor: AppColors.primary.withValues(alpha: 0.1),
-            foregroundColor: AppColors.primary,
-            minimumSize: const Size(50, 50),
+        const SizedBox(height: 6),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              const Text(
+                'Chủ đề: ',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+              ),
+              ...kContentTopics.map((topic) {
+                final selected = _selectedTopic == topic;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    label: Text(topic),
+                    selected: selected,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: _isBusy || _isRecording
+                        ? null
+                        : (_) {
+                            setState(() => _selectedTopic = topic);
+                            unawaited(_loadAdaptivePrompts());
+                          },
+                  ),
+                );
+              }),
+            ],
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNoticeBanner(BuildContext context, String notice) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.auto_awesome_rounded, size: 16, color: AppColors.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              notice,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPromptCard(
+    BuildContext context,
+    VoiceProvider voiceProvider,
+  ) {
+    final prompt = _currentPrompt;
+    final queue = _activeQueue;
+
+    if (_isLoadingSession && queue.isEmpty && _phraseController.text.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    return Material(
+      color: Theme.of(context).cardColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: AppColors.grey300.withValues(alpha: 0.7)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+          Row(
+            children: [
+              if (prompt != null) ...[
+                CefrBadge(level: prompt.cefrLevel, size: CefrBadgeSize.small),
+                const SizedBox(width: 8),
+                Chip(
+                  label: Text(prompt.topic),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+              const Spacer(),
+              if (queue.isNotEmpty)
+                Text(
+                  '${_currentIndex + 1} / ${queue.length}',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              IconButton(
+                tooltip: 'Tự nhập câu khác',
+                icon: Icon(
+                  _showCustomPromptField
+                      ? Icons.edit_off_outlined
+                      : Icons.edit_outlined,
+                  size: 18,
+                ),
+                onPressed: _isRecording || _isBusy
+                    ? null
+                    : () => setState(
+                        () => _showCustomPromptField = !_showCustomPromptField,
+                      ),
+              ),
+            ],
+          ),
+          if (prompt != null && prompt.title.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              prompt.title,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          if (_showCustomPromptField || prompt == null)
+            TextField(
+              controller: _phraseController,
+              enabled: !_isRecording && !_isBusy,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: 'voice.phraseToPractice'.tr(),
+                hintText: 'voice.enterPhraseHint'.tr(),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onChanged: (_) {
+                _lastRecordingAudioData = null;
+                voiceProvider.clearResults();
+              },
+            )
+          else
+            Text(
+              _phraseController.text,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                height: 1.4,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          if (prompt?.ipa != null && prompt!.ipa!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              prompt.ipa!,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: AppColors.primary,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton.icon(
+                onPressed: () =>
+                    setState(() => _showVietnamese = !_showVietnamese),
+                icon: Icon(
+                  _showVietnamese
+                      ? Icons.visibility_off_outlined
+                      : Icons.translate_rounded,
+                  size: 16,
+                ),
+                label: Text(
+                  _showVietnamese ? 'Ẩn nghĩa tiếng Việt' : 'Hiện nghĩa tiếng Việt',
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Câu trước',
+                    icon: const Icon(Icons.chevron_left_rounded),
+                    onPressed: (_currentIndex > 0 && !_isBusy && !_isRecording)
+                        ? _previousPrompt
+                        : null,
+                  ),
+                  IconButton(
+                    tooltip: 'Câu tiếp theo',
+                    icon: const Icon(Icons.chevron_right_rounded),
+                    onPressed: !_isBusy && !_isRecording ? _nextPrompt : null,
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _isBusy || _isRecording
+                        ? null
+                        : () => _loadAdaptivePrompts(excludeCurrent: true),
+                    icon: const Icon(Icons.shuffle_rounded, size: 16),
+                    label: const Text('New Topic'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          if (_showVietnamese &&
+              prompt?.promptVi != null &&
+              prompt!.promptVi!.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                prompt.promptVi!,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ),
+          ],
+          if (prompt != null &&
+              (prompt.alternativeExpressions.isNotEmpty ||
+                  prompt.sampleResponse.isNotEmpty)) ...[
+            const SizedBox(height: 6),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text(
+                'Mẫu câu & cách diễn đạt thay thế',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+              children: [
+                if (prompt.sampleResponse.isNotEmpty &&
+                    prompt.sampleResponse != prompt.promptEn)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.chat_bubble_outline, size: 18),
+                    title: Text(prompt.sampleResponse),
+                  ),
+                ...prompt.alternativeExpressions.map(
+                  (alt) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.swap_horiz_rounded, size: 18),
+                    title: Text(alt),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildListenAndPlaybackBar(BuildContext context) {
+    final hasOwnAudio =
+        _lastRecordingAudioData != null && _lastRecordingAudioData!.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ElevatedButton.icon(
+              onPressed: _isRecording || _isProcessing || _isPreparingExample
+                  ? null
+                  : (_isPlayingExample ? _stopAllAudio : _playExample),
+              icon: _isPreparingExample
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(_isPlayingExample ? Icons.stop : Icons.volume_up),
+              label: Text(
+                _isPlayingExample
+                    ? 'voice.stop'.tr()
+                    : 'voice.listenToExample'.tr(),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+              ),
+            ),
+            // Playback speed selector: 0.75x / 1.0x / 1.25x
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: _speedOptions.map((spd) {
+                final selected = _playbackSpeed == spd;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text('${spd}x'),
+                    selected: selected,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => setState(() => _playbackSpeed = spd),
+                  ),
+                );
+              }).toList(),
+            ),
+            if (hasOwnAudio)
+              OutlinedButton.icon(
+                onPressed: _isRecording || _isProcessing
+                    ? null
+                    : _playOwnRecording,
+                icon: Icon(
+                  _isPlayingOwnRecording
+                      ? Icons.stop_circle_outlined
+                      : Icons.play_circle_outline_rounded,
+                ),
+                label: Text(
+                  _isPlayingOwnRecording
+                      ? 'Dừng phát lại'
+                      : 'Nghe lại giọng bạn',
+                ),
+              ),
+          ],
         ),
       ],
     );
@@ -608,66 +1239,53 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
                     ? 'voice.goodJob'.tr()
                     : 'voice.tapToRecord'.tr()));
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
+    return Material(
+      color: Theme.of(context).cardColor,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.grey300.withValues(alpha: 0.8)),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.06),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        side: BorderSide(color: AppColors.grey300.withValues(alpha: 0.8)),
       ),
-      child: Column(
-        children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'voice.yourTurn'.tr(),
-              style: Theme.of(
-                context,
-              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color:
-                    (_isRecording ? AppColors.errorBright : AppColors.primary)
-                        .withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                status,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: _isRecording
-                      ? AppColors.errorBright
-                      : AppColors.primary,
-                  fontWeight: FontWeight.bold,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'voice.yourTurn'.tr(),
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          if (!_hasRecorderPermission)
-            ElevatedButton.icon(
-              onPressed: _checkPermission,
-              icon: const Icon(Icons.mic_off),
-              label: Text('voice.grantMicrophonePermission'.tr()),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.orange,
-                foregroundColor: Colors.white,
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color:
+                      (_isRecording ? AppColors.errorBright : AppColors.primary)
+                          .withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  status,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: _isRecording
+                        ? AppColors.errorBright
+                        : AppColors.primary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               ),
-            )
-          else if (_isProcessing)
+            ],
+          ),
+          const SizedBox(height: 18),
+          if (!_hasRecorderPermission) ...[
+            _buildMicrophonePermissionRecoveryCard(context),
+          ] else if (_isProcessing)
             _buildProcessingState(context)
           else
             RecordButton(
@@ -677,6 +1295,91 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
               maxDuration: _maxRecordingDuration,
               onPressed: _isRecording ? _stopRecording : _startRecording,
             ),
+          const SizedBox(height: 14),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text(
+              'Hoặc nhập bản chép tay để đánh giá nội dung',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            children: [
+              TextField(
+                controller: _manualTranscriptController,
+                enabled: !_isBusy && !_isRecording,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  hintText: 'Nhập câu bạn vừa nói bằng tiếng Anh...',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.icon(
+                  onPressed: _isBusy || _isRecording
+                      ? null
+                      : () => _evaluateTranscript(
+                          _manualTranscriptController.text,
+                        ),
+                  icon: const Icon(Icons.fact_check_outlined, size: 18),
+                  label: const Text('Đánh giá nội dung'),
+                ),
+              ),
+            ],
+          ),
+        ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMicrophonePermissionRecoveryCard(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.orange.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.orange.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.mic_off_rounded, color: AppColors.deepOrange),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Chưa có quyền sử dụng Micro trên Chrome / thiết bị',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.deepOrange,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Cách mở khóa trên Chrome:\n'
+            '1. Nhấn biểu tượng ổ khóa (hoặc Cài đặt trang) ở bên trái thanh địa chỉ.\n'
+            '2. Bật Microphone → Cho phép (Allow).\n'
+            '3. Nhấn "Cấp quyền micro" bên dưới để kiểm tra lại.',
+            style: TextStyle(fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton.icon(
+            onPressed: _checkPermission,
+            icon: const Icon(Icons.mic_rounded),
+            label: Text('voice.grantMicrophonePermission'.tr()),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.orange,
+              foregroundColor: Colors.white,
+            ),
+          ),
         ],
       ),
     );
@@ -685,7 +1388,7 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
   Widget _buildProcessingState(BuildContext context) {
     return Column(
       children: [
-        const LottieAnimationWidget.pulse(width: 92, height: 92),
+        const LottieAnimationWidget.pulse(width: 88, height: 88),
         const SizedBox(height: 6),
         Text(
           'voice.analyzingPronunciation'.tr(),
@@ -701,7 +1404,9 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
 
   Widget _buildErrorCard(BuildContext context, VoiceProvider voiceProvider) {
     final canRetry =
-        _lastRecordingAudioData != null && !_isBusy && !_isRecording;
+        (_lastRecordingAudioData != null || _webTranscript.trim().isNotEmpty) &&
+        !_isBusy &&
+        !_isRecording;
 
     return Container(
       width: double.infinity,
@@ -714,7 +1419,6 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
         ),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Icon(Icons.error_outline, color: AppColors.errorBright),
           const SizedBox(width: 10),
@@ -738,111 +1442,6 @@ class _VoicePracticeScreenState extends State<VoicePracticeScreen> {
             color: AppColors.errorDark,
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildTranscriptionCard(
-    BuildContext context,
-    VoiceProvider voiceProvider,
-  ) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.grey300),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'voice.youSaid'.tr(),
-            style: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(color: AppColors.textGrey),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            voiceProvider.lastTranscription!.text,
-            style: Theme.of(context).textTheme.bodyLarge,
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('voice.practiceTitle'.tr()),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.shuffle),
-            onPressed: _isBusy || _isRecording ? null : _selectRandomPhrase,
-            tooltip: 'voice.randomPhrase'.tr(),
-          ),
-        ],
-      ),
-      body: Consumer<VoiceProvider>(
-        builder: (context, voiceProvider, child) {
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildGuideCard(context, voiceProvider),
-                const SizedBox(height: 24),
-                _buildPhraseSection(context, voiceProvider),
-                const SizedBox(height: 18),
-                _buildListenControls(context),
-                const SizedBox(height: 24),
-                _buildRecordingSection(context, voiceProvider),
-                if (voiceProvider.hasError &&
-                    voiceProvider.errorMessage != null) ...[
-                  const SizedBox(height: 18),
-                  _buildErrorCard(context, voiceProvider),
-                ],
-                if (voiceProvider.lastTranscription != null &&
-                    voiceProvider.lastPronunciationScore == null) ...[
-                  const SizedBox(height: 18),
-                  _buildTranscriptionCard(context, voiceProvider),
-                ],
-                if (voiceProvider.lastPronunciationScore != null) ...[
-                  const SizedBox(height: 24),
-                  if (voiceProvider.lastPronunciationScore!.overallScore >=
-                      80) ...[
-                    const LottieAnimationWidget.success(
-                      width: 100,
-                      height: 100,
-                      repeat: false,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'voice.excellentPronunciation'.tr(),
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: AppColors.greenSuccessBright,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  PronunciationScoreCard(
-                    score: voiceProvider.lastPronunciationScore!,
-                    onTryAgain: () {
-                      setState(() => _lastRecordingAudioData = null);
-                      voiceProvider.clearResults();
-                    },
-                    onListenExample: _playExample,
-                  ),
-                ],
-                const SizedBox(height: 28),
-              ],
-            ),
-          );
-        },
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/gamification/domain/entities/shop_item.dart';
 import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
 import 'package:lexilingo_app/features/games/presentation/providers/games_provider.dart';
@@ -29,7 +30,24 @@ const _matchingPowerUps = [
 /// Player taps a word then taps its match. Correct pairs disappear with green
 /// flash; wrong pairs shake red and apply a penalty.
 class MatchingGameScreen extends StatefulWidget {
-  const MatchingGameScreen({super.key});
+  final String mode;
+  final String? sourceSessionId;
+  final List<String>? wordIds;
+  final String? level;
+  final String? topic;
+  final String? variant;
+  final String? difficulty;
+
+  const MatchingGameScreen({
+    super.key,
+    this.mode = 'new',
+    this.sourceSessionId,
+    this.wordIds,
+    this.level,
+    this.topic,
+    this.variant,
+    this.difficulty,
+  });
 
   @override
   State<MatchingGameScreen> createState() => _MatchingGameScreenState();
@@ -67,10 +85,63 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
       duration: const Duration(seconds: 2),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<GamesProvider>().loadMatchingGame().then((_) {
-        if (mounted) _initGame();
-      });
+      _loadGame();
     });
+  }
+
+  Future<void> _loadGame({
+    String? overrideLevel,
+    String? overrideVariant,
+    String? overrideDifficulty,
+    String? overrideTopic,
+    String? overrideMode,
+  }) async {
+    await context.read<GamesProvider>().loadMatchingGame(
+      variant: overrideVariant ?? widget.variant,
+      difficulty: overrideDifficulty ?? widget.difficulty,
+      mode: overrideMode ?? widget.mode,
+      sourceSessionId: overrideMode == 'new' ? null : widget.sourceSessionId,
+      wordIds: overrideMode == 'new' ? null : widget.wordIds,
+      level: overrideLevel ?? widget.level,
+      topic: overrideTopic ?? widget.topic,
+      forceNew:
+          overrideLevel != null ||
+          overrideVariant != null ||
+          overrideDifficulty != null ||
+          overrideTopic != null ||
+          overrideMode != null,
+    );
+    if (mounted) _initGame();
+  }
+
+  Future<void> _switchMode() async {
+    if (_isFinishing) return;
+    final provider = context.read<GamesProvider>();
+    final selection = await showGameModeSwitcherSheet(
+      context,
+      gameType: GameType.matching,
+      currentLevel: provider.selectedLevel,
+      currentDifficulty: provider.selectedDifficulty,
+      currentVariant:
+          provider.matching?.variant ?? provider.selectedMatchingVariant,
+      currentTopic: provider.selectedTopic ?? widget.topic,
+    );
+    if (selection == null || !mounted) return;
+    _timer?.cancel();
+    setState(() {
+      _gameLoaded = false;
+      _isReviewMode = false;
+      _reviewedPairId = null;
+      _selectedWord = null;
+      _selectedMatch = null;
+    });
+    await _loadGame(
+      overrideLevel: selection.level,
+      overrideVariant: selection.variant,
+      overrideDifficulty: selection.difficulty,
+      overrideTopic: selection.topic,
+      overrideMode: 'new',
+    );
   }
 
   @override
@@ -143,15 +214,33 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
   }
 
   void _selectWord(String pairId) {
-    if (_answeredIds.contains(pairId) ||
-        _isSavingAnswer ||
-        _reviewedPairId != null) {
+    if (_answeredIds.contains(pairId) || _isSavingAnswer) {
       return;
     }
     setState(() {
       _selectedWord = pairId;
       _selectedMatch = null;
     });
+  }
+
+  void _dropMatchOnWord(String pairId, String matchText) {
+    if (_answeredIds.contains(pairId) || _isSavingAnswer) {
+      return;
+    }
+    final game = context.read<GamesProvider>().matching;
+    if (game == null) return;
+    final pair = game.pairs.firstWhere((p) => p.wordId == pairId);
+    final correctMatch = pair.matchText;
+
+    var matched = matchText == correctMatch;
+    var submittedMatch = matchText;
+    if (!matched && _luckyCloverActive && _random.nextDouble() < 0.3) {
+      matched = true;
+      submittedMatch = correctMatch;
+      _luckyCloverActive = false;
+    }
+
+    _finalizePair(pair, submittedMatch, matched);
   }
 
   void _selectMatchItem(String matchText) {
@@ -202,10 +291,23 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
         rule: 'matchingGame.${pair.variant}'.tr(),
       ),
     );
+    final game = context.read<GamesProvider>().matching;
+    String? nextUnansweredId;
+    if (game != null) {
+      for (final p in game.pairs) {
+        if (!_answeredIds.contains(p.wordId)) {
+          nextUnansweredId = p.wordId;
+          break;
+        }
+      }
+    }
     setState(() {
-      _selectedWord = pair.wordId;
-      _selectedMatch = answer;
+      _selectedWord = nextUnansweredId;
+      _selectedMatch = null;
       _reviewedPairId = pair.wordId;
+      if (game != null && _answeredIds.length >= game.pairs.length) {
+        _isReviewMode = true;
+      }
     });
     _persistPair(pair);
   }
@@ -444,21 +546,88 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
       ],
     );
     if (!mounted) return;
+    final encountered = <GameEncounterWord>[];
+    final reviewList = <GameEncounterWord>[];
+    final missedIds = <String>[];
+    for (final pair in game.pairs) {
+      final ok = _matchState[pair.wordId] == _PairState.correct;
+      final flagged = provider.isFlaggedForReview(pair.wordId);
+      final needsReview = !ok || flagged;
+      final item = GameEncounterWord(
+        id: pair.wordId,
+        word: pair.word,
+        definition: pair.matchText,
+        cefrLevel: game.cefrLevel,
+        isCorrect: ok,
+        needsReview: needsReview,
+      );
+      encountered.add(item);
+      if (needsReview) {
+        reviewList.add(item);
+        if (pair.wordId.isNotEmpty) missedIds.add(pair.wordId);
+      }
+    }
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
         builder: (_) => GameResultScreen(
           result: GameResult(
             gameType: GameType.matching,
-            cefrLevel: provider.selectedLevel,
+            cefrLevel: game.cefrLevel,
             score: _correctCount * _scoreMultiplier,
             totalQuestions: total,
             correctAnswers: _correctCount,
             xpEarned: xpResult?.xpAwarded ?? 0,
+            gemsEarned: xpResult?.gemsAwarded ?? 0,
             durationSeconds: elapsed,
             xpResult: xpResult,
+            sessionId: game.sessionId,
+            roundMode: xpResult?.roundMode ?? game.roundMode,
+            topic: widget.topic,
+            variant: game.variant,
+            encounteredWords:
+                (xpResult?.encounteredWords.isNotEmpty ?? false)
+                    ? xpResult!.encounteredWords
+                    : encountered,
+            reviewWords:
+                (xpResult?.reviewWords.isNotEmpty ?? false)
+                    ? xpResult!.reviewWords
+                    : reviewList,
+            missedWordIds: missedIds,
+            allWordIds: game.pairs
+                .map((p) => p.wordId)
+                .where((id) => id.isNotEmpty)
+                .toList(),
           ),
           xpResult: xpResult,
+          screenBuilder: (
+            gameType, {
+            mode = 'new',
+            sourceSessionId,
+            wordIds,
+            level,
+            topic,
+            variant,
+            difficulty,
+          }) =>
+              GameResultScreen.buildGameScreen(
+                gameType,
+                mode: mode,
+                sourceSessionId: sourceSessionId,
+                wordIds: wordIds,
+                level: level,
+                topic: topic,
+                variant: variant,
+                difficulty: difficulty,
+              ) ??
+              MatchingGameScreen(
+                mode: mode,
+                sourceSessionId: sourceSessionId,
+                wordIds: wordIds,
+                level: level,
+                topic: topic,
+                variant: variant,
+              ),
         ),
       ),
     );
@@ -472,8 +641,9 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
     );
     final feedback = _feedbackById[pairId];
     if (feedback == null) return const SizedBox.shrink();
+    final provider = context.read<GamesProvider>();
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 260),
+      constraints: const BoxConstraints(maxHeight: 280),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
         child: Column(
@@ -483,6 +653,32 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
               selectedAnswer: feedback.answer,
               correctAnswer: pair.matchText,
               explanation: feedback.explanation,
+              questionPrompt: pair.word,
+              isSavedToNotebook: provider.isSavedInNotebook(pair.wordId),
+              isFlaggedForReview: provider.isFlaggedForReview(pair.wordId),
+              alsoSavesVocabulary: true,
+              onSaveToNotebook: () {
+                provider.saveToNotebook(
+                  itemId: pair.wordId,
+                  gameType: GameType.matching,
+                  question: pair.word,
+                  selectedAnswer: feedback.answer,
+                  correctAnswer: pair.matchText,
+                  explanation: feedback.explanation.summary,
+                  vocabularyWord: pair.word,
+                  vocabularyDefinition: pair.variant == 'vietnamese'
+                      ? null
+                      : (pair.variant == 'synonym'
+                            ? 'Synonym: ${pair.matchText}'
+                            : pair.matchText),
+                  vocabularyTranslation: pair.variant == 'vietnamese'
+                      ? pair.matchText
+                      : null,
+                );
+              },
+              onToggleReviewFlag: () {
+                provider.toggleReviewFlag(pair.wordId);
+              },
             ),
             GameAnswerSaveStatus(
               isSaving: _isSavingAnswer,
@@ -513,19 +709,13 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
           if (provider.error != null) {
             return GameLoadState(
               message: 'games.loadFailed'.tr(),
-              onRetry: () async {
-                await provider.loadMatchingGame();
-                if (mounted) _initGame();
-              },
+              onRetry: _loadGame,
             );
           }
           if (game == null || game.pairs.isEmpty) {
             return GameLoadState(
               message: 'games.emptyGame'.tr(),
-              onRetry: () async {
-                await provider.loadMatchingGame();
-                if (mounted) _initGame();
-              },
+              onRetry: _loadGame,
             );
           }
           if (!_gameLoaded) {
@@ -537,17 +727,42 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
               .where((p) => !_answeredIds.contains(p.wordId))
               .toList();
 
-          return Scaffold(
+          final u = context.universe;
+          final isWinter = u.isChristmasWinter;
+          return ChristmasGameArenaWrapper(
+            child: Scaffold(
+            backgroundColor: isWinter ? Colors.transparent : null,
             appBar: AppBar(
-              backgroundColor: Theme.of(context).colorScheme.surface,
+              backgroundColor: isWinter
+                  ? u.headerGlassSurface
+                  : Theme.of(context).colorScheme.surface,
               elevation: 0,
-              title: Text(
-                'matchingGame.title'.tr(),
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
+              title: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isWinter) ...[
+                    Icon(Icons.ac_unit_rounded, size: 16, color: u.teal),
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    child: Text(
+                      'matchingGame.title'.tr(),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isWinter
+                            ? u.textPrimary
+                            : Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               actions: [
+                IconButton(
+                  icon: const Icon(Icons.tune_rounded),
+                  tooltip: 'Đổi chế độ',
+                  onPressed: _switchMode,
+                ),
                 Padding(
                   padding: const EdgeInsets.only(right: 12),
                   child: _TimerChip(
@@ -566,6 +781,13 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
                       backgroundColor: AppColors.grey200,
                       color: AppColors.greenSuccess,
                       minHeight: 4,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                      child: GamePoolNoticeBanner(
+                        poolMeta: game.poolMetadata,
+                        onSwitchMode: _switchMode,
+                      ),
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(
@@ -735,43 +957,22 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
                                 ),
                                 child: Row(
                                   children: [
-                                    // Words column
+                                    // Words column (DragTarget)
                                     Expanded(
-                                      child: _ColumnList(
-                                        items: remaining
-                                            .map((p) => p.word)
-                                            .toList(),
-                                        selectedItem: _selectedWord != null
-                                            ? game.pairs
-                                                  .firstWhere(
-                                                    (p) =>
-                                                        p.wordId ==
-                                                        _selectedWord,
-                                                  )
-                                                  .word
-                                            : null,
-                                        pairStates: Map.fromEntries(
-                                          remaining.map(
-                                            (p) => MapEntry(
-                                              p.word,
-                                              _matchState[p.wordId],
-                                            ),
-                                          ),
-                                        ),
-                                        onTap: (word) {
-                                          final p = game.pairs.firstWhere(
-                                            (p) => p.word == word,
-                                          );
-                                          _selectWord(p.wordId);
-                                        },
+                                      child: _WordDropColumn(
+                                        pairs: remaining,
+                                        selectedWordId: _selectedWord,
+                                        matchState: _matchState,
+                                        onTapWord: _selectWord,
+                                        onDropMatch: _dropMatchOnWord,
                                         label: 'matchingGame.wordsColumnLabel'
                                             .tr(),
                                       ),
                                     ),
                                     const SizedBox(width: 10),
-                                    // Matches column
+                                    // Matches column (Draggable)
                                     Expanded(
-                                      child: _ColumnList(
+                                      child: _DraggableMatchColumn(
                                         items: game.definitionsColumn
                                             .where(
                                               (m) => !_answeredIds.any((id) {
@@ -790,7 +991,6 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
                                             )
                                             .toList(),
                                         selectedItem: _selectedMatch,
-                                        pairStates: const {},
                                         onTap: _selectMatchItem,
                                         label: game.variant == 'definition'
                                             ? 'matchingGame.definitionsLabel'
@@ -852,6 +1052,7 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
                 ),
               ],
             ),
+          ),
           );
         },
       ),
@@ -861,17 +1062,127 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
 
 enum _PairState { correct, wrong }
 
-class _ColumnList extends StatelessWidget {
+class _WordDropColumn extends StatelessWidget {
+  final List<MatchingPair> pairs;
+  final String? selectedWordId;
+  final Map<String, _PairState> matchState;
+  final ValueChanged<String> onTapWord;
+  final void Function(String pairId, String matchText) onDropMatch;
+  final String label;
+
+  const _WordDropColumn({
+    required this.pairs,
+    required this.selectedWordId,
+    required this.matchState,
+    required this.onTapWord,
+    required this.onDropMatch,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 13,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Expanded(
+          child: ListView.builder(
+            itemCount: pairs.length,
+            itemBuilder: (_, i) {
+              final pair = pairs[i];
+              final selected = selectedWordId == pair.wordId;
+              final state = matchState[pair.wordId];
+              return DragTarget<String>(
+                onWillAcceptWithDetails: (_) => true,
+                onAcceptWithDetails: (details) =>
+                    onDropMatch(pair.wordId, details.data),
+                builder: (context, candidateData, _) {
+                  final isHovered = candidateData.isNotEmpty;
+                  Color bg = Theme.of(context).colorScheme.surface;
+                  Color border = Theme.of(context).colorScheme.outlineVariant;
+                  if (isHovered) {
+                    bg = AppColors.primary.withValues(alpha: 0.18);
+                    border = AppColors.primary;
+                  } else if (selected) {
+                    bg = AppColors.primary.withValues(alpha: 0.1);
+                    border = AppColors.primary;
+                  }
+                  if (state == _PairState.correct) {
+                    bg = AppColors.greenSuccess.withValues(alpha: 0.15);
+                    border = AppColors.greenSuccess;
+                  } else if (state == _PairState.wrong) {
+                    bg = Colors.red.withValues(alpha: 0.1);
+                    border = AppColors.errorBright;
+                  }
+                  return GestureDetector(
+                    onTap: () => onTapWord(pair.wordId),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: bg,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: border,
+                          width: isHovered ? 2.2 : 1.5,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              pair.word,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Theme.of(context).colorScheme.onSurface,
+                              ),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Icon(
+                            Icons.drag_indicator_rounded,
+                            size: 16,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DraggableMatchColumn extends StatelessWidget {
   final List<String> items;
   final String? selectedItem;
-  final Map<String, _PairState?> pairStates;
   final ValueChanged<String> onTap;
   final String label;
 
-  const _ColumnList({
+  const _DraggableMatchColumn({
     required this.items,
     required this.selectedItem,
-    required this.pairStates,
     required this.onTap,
     required this.label,
   });
@@ -896,45 +1207,85 @@ class _ColumnList extends StatelessWidget {
             itemBuilder: (_, i) {
               final item = items[i];
               final selected = selectedItem == item;
-              final state = pairStates[item];
-              Color bg = Theme.of(context).colorScheme.surface;
-              Color border = Theme.of(context).colorScheme.outlineVariant;
-              if (selected) {
-                bg = AppColors.primary.withValues(alpha: 0.1);
-                border = AppColors.primary;
-              }
-              if (state == _PairState.correct) {
-                bg = AppColors.greenSuccess.withValues(alpha: 0.15);
-                border = AppColors.greenSuccess;
-              }
-              if (state == _PairState.wrong) {
-                bg = Colors.red.withValues(alpha: 0.1);
-                border = AppColors.errorBright;
-              }
-              return GestureDetector(
-                onTap: () => onTap(item),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: border, width: 1.5),
-                  ),
-                  child: Text(
-                    item,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Theme.of(context).colorScheme.onSurface,
+              final bg = selected
+                  ? AppColors.primary.withValues(alpha: 0.1)
+                  : Theme.of(context).colorScheme.surface;
+              final border = selected
+                  ? AppColors.primary
+                  : Theme.of(context).colorScheme.outlineVariant;
+
+              final card = AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: border, width: 1.5),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.drag_handle_rounded,
+                      size: 16,
+                      color: AppColors.primary.withValues(alpha: 0.7),
                     ),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        item,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+
+              return Draggable<String>(
+                data: item,
+                feedback: Material(
+                  color: Colors.transparent,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 200),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary,
+                        borderRadius: BorderRadius.circular(10),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.2),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        item,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
                 ),
+                childWhenDragging: Opacity(opacity: 0.35, child: card),
+                child: GestureDetector(onTap: () => onTap(item), child: card),
               );
             },
           ),

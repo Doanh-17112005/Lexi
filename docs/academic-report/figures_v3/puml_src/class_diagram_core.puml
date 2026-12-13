@@ -1,0 +1,139 @@
+@startuml
+
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam classAttributeIconSize 0
+skinparam roundcorner 6
+
+top to bottom direction
+skinparam nodesep 20
+skinparam ranksep 26
+
+class Role {
+  +id: UUID
+  +slug: string
+  +level: int
+  +checkPermission(): bool
+}
+class User {
+  +id: UUID
+  +email: string
+  +level: string
+  +total_xp: int
+  +rank_score: float
+  +authenticate(): bool
+  +updateLevel(cefr): void
+}
+class UserProficiencyProfile {
+  +id: UUID
+  +assessed_level: string
+  +overall_score: float
+  +recalculateScore(): float
+}
+class UserSkillScore {
+  +id: UUID
+  +skill: SkillType
+  +score: float
+  +score_7d_ago: float
+  +weeklyDelta(): float
+}
+class Course {
+  +id: UUID
+  +title: string
+  +level: string
+  +is_published: bool
+  +publish(): void
+}
+class Unit {
+  +id: UUID
+  +title: string
+  +order_index: int
+}
+class Lesson {
+  +id: UUID
+  +prerequisites: UUID[]
+  +pass_threshold: int
+  +xp_reward: int
+  +isUnlocked(): bool
+}
+class ContentBankItem {
+  +id: UUID
+  +skill: string
+  +qa_status: string
+  +publication_status: string
+  +approve(notes): void
+  +publish(): void
+}
+class VocabularyItem {
+  +id: UUID
+  +word: string
+  +difficulty_level: enum
+  +translation: JSON
+}
+class UserVocabulary {
+  +id: UUID
+  +status: enum
+  +fsrs_stability: float
+  +next_review_date: datetime
+  +scheduleFSRS(quality): void
+}
+class MistakeNotebookEntry {
+  +id: UUID
+  +source_type: string
+  +question_hash: string
+  +status: string
+  +markReviewed(): void
+}
+class GameSession {
+  +id: UUID
+  +game_type: string
+  +round_completion_key: string
+  +completeRound(): int
+}
+class XPTransaction {
+  +id: UUID
+  +amount: int
+  +source: string
+  +grantIdempotent(): bool
+}
+class Streak {
+  +id: UUID
+  +current_streak: int
+  +freeze_count: int
+  +updateDaily(): void
+  +activateFreeze(): bool
+}
+class UserWallet {
+  +id: UUID
+  +gems: int
+  +spendGems(amount): bool
+}
+class WeeklyRecapService {
+  +getRecap(user_id): dict
+  +buildQuickQuiz(errors): list
+  +submitQuickQuiz(ans): dict
+}
+
+Role "1" -- "0..*" User : phân quyền >
+User "1" -- "0..1" UserProficiencyProfile : sở hữu >
+UserProficiencyProfile "1" -- "6" UserSkillScore : theo dõi >
+User "1" ..> Course : đăng ký học >
+Course "1" *-- "1..*" Unit : chứa >
+Unit "1" *-- "1..*" Lesson : gồm >
+ContentBankItem "1" ..> Lesson : cung cấp >
+User "1" -- "0..*" UserVocabulary : lưu FSRS >
+VocabularyItem "1" -- "0..*" UserVocabulary : ánh xạ >
+User "1" -- "0..*" MistakeNotebookEntry : ghi lỗi >
+User "1" -- "0..*" GameSession : chơi >
+User "1" -- "0..*" XPTransaction : tích lũy >
+User "1" -- "0..1" Streak : duy trì >
+User "1" -- "0..1" UserWallet : giao dịch >
+WeeklyRecapService ..> UserSkillScore : đối chiếu >
+WeeklyRecapService ..> MistakeNotebookEntry : tổng hợp >
+
+UserSkillScore -[hidden]down-> VocabularyItem
+XPTransaction -[hidden]down-> MistakeNotebookEntry
+@enduml

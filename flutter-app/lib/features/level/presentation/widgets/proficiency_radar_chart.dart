@@ -125,9 +125,17 @@ class _ProficiencyRadarChartState extends State<ProficiencyRadarChart>
     );
   }
 
+  static double normalizeScore(double raw) {
+    if (raw.isNaN || raw.isInfinite || raw <= 0) return 0.0;
+    return raw > 1.0 ? (raw / 100.0).clamp(0.0, 1.0) : raw.clamp(0.0, 1.0);
+  }
+
   String _buildAccessibilityLabel() {
     final parts = widget.scores.entries
-        .map((e) => '${e.key} ${(e.value * 100).toInt()}%')
+        .map(
+          (e) =>
+              '${e.key} ${(normalizeScore(e.value) * 100).round().clamp(0, 100)}%',
+        )
         .join(', ');
     return 'Your proficiency: $parts';
   }
@@ -255,7 +263,9 @@ class _RadarChartPainter extends CustomPainter {
 
     final path = Path();
     for (var i = 0; i < entries.length; i++) {
-      final value = entries[i].value.clamp(0.0, 1.0) * progress;
+      final value =
+          _ProficiencyRadarChartState.normalizeScore(entries[i].value) *
+          progress;
       final angle = startAngle + angleStep * i;
       final r = radius * value;
       final point = Offset(
@@ -290,7 +300,9 @@ class _RadarChartPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
 
     for (var i = 0; i < entries.length; i++) {
-      final value = entries[i].value.clamp(0.0, 1.0) * progress;
+      final value =
+          _ProficiencyRadarChartState.normalizeScore(entries[i].value) *
+          progress;
       final angle = startAngle + angleStep * i;
       final r = radius * value;
       final point = Offset(
@@ -320,8 +332,11 @@ class _RadarChartPainter extends CustomPainter {
       );
 
       // Draw score value
-      final scoreText = entries[i].value > 0
-          ? '${(entries[i].value * 100 * progress).toInt()}'
+      final normalized = _ProficiencyRadarChartState.normalizeScore(
+        entries[i].value,
+      );
+      final scoreText = normalized > 0
+          ? '${(normalized * 100 * progress).round().clamp(0, 100)}'
           : '--';
 
       final scorePainter = TextPainter(

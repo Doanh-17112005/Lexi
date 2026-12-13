@@ -1,3 +1,4 @@
+import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
 import 'package:lexilingo_app/features/learning/domain/entities/answer_response.dart';
 
 /// Answer Response Model
@@ -8,6 +9,7 @@ class AnswerResponseModel extends AnswerResponse {
     required super.isCorrect,
     super.correctAnswer,
     super.explanation,
+    super.explanationDetail,
     required super.xpEarned,
     required super.livesRemaining,
     required super.hintsRemaining,
@@ -15,11 +17,15 @@ class AnswerResponseModel extends AnswerResponse {
   });
 
   factory AnswerResponseModel.fromJson(Map<String, dynamic> json) {
+    final rawDetail = json['explanation_detail'];
     return AnswerResponseModel(
       questionAttemptId: json['question_attempt_id'] as String,
       isCorrect: json['is_correct'] as bool,
       correctAnswer: json['correct_answer'] as String?,
       explanation: json['explanation'] as String?,
+      explanationDetail: rawDetail is Map<String, dynamic>
+          ? GameExplanation.fromJson(rawDetail)
+          : null,
       xpEarned: json['xp_earned'] as int? ?? 0,
       livesRemaining: json['lives_remaining'] as int? ?? 3,
       hintsRemaining: json['hints_remaining'] as int? ?? 3,
@@ -33,6 +39,8 @@ class AnswerResponseModel extends AnswerResponse {
       'is_correct': isCorrect,
       'correct_answer': correctAnswer,
       'explanation': explanation,
+      if (explanationDetail != null)
+        'explanation_detail': explanationDetail!.toJson(),
       'xp_earned': xpEarned,
       'lives_remaining': livesRemaining,
       'hints_remaining': hintsRemaining,

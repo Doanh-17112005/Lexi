@@ -63,10 +63,11 @@ class _BookQuizScreenState extends State<BookQuizScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight),
       appBar: AppBar(
         title: Text(
           'books.chapterQuizTitle'.tr(

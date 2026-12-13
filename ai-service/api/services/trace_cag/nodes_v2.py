@@ -78,6 +78,19 @@ async def get_gateway():
     return _gateway_instance
 
 
+def _state_resolved_mode(state: TraceCAGState) -> str:
+    profile = state.get("learner_profile") or {}
+    resolved = str(
+        state.get("resolved_mode")
+        or profile.get("resolved_mode")
+        or ""
+    ).strip().lower()
+    if not resolved:
+        req_mode = str(state.get("mode") or profile.get("mode") or "").strip().lower()
+        resolved = req_mode if req_mode and req_mode != "smart_auto" else "tutor"
+    return resolved
+
+
 # ============================================================
 # NODE 1: INPUT NODE
 # ============================================================
@@ -188,10 +201,11 @@ async def input_node(state: TraceCAGState) -> Dict[str, Any]:
         if not profile_version:
             profile_version = stable_version_token(learner_profile, prefix="profile")
         
+        is_free_chat = _state_resolved_mode(state) == "free_chat"
         return {
             "learner_profile": learner_profile,
             "conversation_history": conversation_history,
-            "native_explanation_requested": _detect_native_request(user_input),
+            "native_explanation_requested": False if is_free_chat else _detect_native_request(user_input),
             "models_used": ["redis_cache"],
             "latency_ms": latency_ms,
             "dependency_events": [dependency_record(
@@ -220,6 +234,19 @@ async def kg_expand_node(state: TraceCAGState) -> Dict[str, Any]:
     Phase 1: Seed concept matching (keyword + regex patterns)
     Phase 2: Best-first expansion with PedWeight priority queue
     """
+    if _state_resolved_mode(state) == "free_chat":
+        logger.debug("[kg_expand_node] Skipped for free_chat mode")
+        return {
+            "kg_seed_concepts": [],
+            "kg_expanded_nodes": [],
+            "kg_paths": [],
+            "graph_update": {"latency_ms": 0, "nodes_added": 0, "edges_added": 0},
+            "models_used": ["free_chat_skip_kg"],
+            "dependency_events": [dependency_record(
+                "kg:tracecag:free_chat", "kg", "free_chat_bypass", "mode-router"
+            )],
+        }
+
     logger.info("[kg_expand_node] Expanding knowledge graph (best-first)...")
     start_time = time.time()
 
@@ -407,11 +434,24 @@ async def diagnose_node(state: TraceCAGState) -> Dict[str, Any]:
     
     This is the FIRST node that uses AI models.
     """
+    user_text = state.get("user_input", "")
+    learner_level = state.get("learner_profile", {}).get("level", "B1")
+    if _state_resolved_mode(state) == "free_chat":
+        logger.debug("[diagnose_node] Skipped for free_chat mode")
+        return {
+            "diagnosis_intent": "chat",
+            "diagnosis_errors": [],
+            "diagnosis_root_causes": [],
+            "diagnosis_confidence": 1.0,
+            "grammar_score": 1.0,
+            "fluency_score": 1.0,
+            "vocabulary_level": learner_level,
+            "models_used": ["free_chat_skip_diagnosis"],
+        }
+
     logger.info("[diagnose_node] Diagnosing input with AI...")
     start_time = time.time()
     
-    user_text = state.get("user_input", "")
-    learner_level = state.get("learner_profile", {}).get("level", "B1")
     benchmark_task = state.get("benchmark_task")
 
     if benchmark_task in {"multihop_qa", "retrieval_qa"}:
@@ -477,24 +517,29 @@ Be encouraging and focus on the most important errors first."""
         # of returning {"success": False} for a genuinely unregistered/unavailable
         # model — normalize that into the same shape so the Groq-fallback branch
         # below actually runs instead of being skipped straight to rules.
-        try:
-            result = await gateway.execute_task(
-                "chat",
-                {
-                    "message": diagnosis_prompt,
-                    "system": "You are an English grammar analyzer. Return only valid JSON.",
-                    # 150 was too tight for the requested schema (errors array
-                    # with span/type/correction/explanation per item plus
-                    # scores) — a live run against real Groq truncated mid-
-                    # object ("Expecting ',' delimiter") for a single-error
-                    # sentence, silently degrading to the weaker rule-based
-                    # fallback.
-                    "max_tokens": 400,
-                },
-            )
-        except Exception as gateway_exc:
-            logger.warning(f"[diagnose_node] Local gateway unavailable, trying Groq: {gateway_exc}")
-            result = {"success": False, "error": str(gateway_exc)}
+        # Skip unregistered local Qwen gateway when running cloud-only (no Ollama/local weights).
+        gateway_models = getattr(gateway, "_models", None)
+        if isinstance(gateway_models, dict) and "qwen" not in gateway_models:
+            result = {"success": False, "error": "Model 'qwen' not registered"}
+        else:
+            try:
+                result = await gateway.execute_task(
+                    "chat",
+                    {
+                        "message": diagnosis_prompt,
+                        "system": "You are an English grammar analyzer. Return only valid JSON.",
+                        # 150 was too tight for the requested schema (errors array
+                        # with span/type/correction/explanation per item plus
+                        # scores) — a live run against real Groq truncated mid-
+                        # object ("Expecting ',' delimiter") for a single-error
+                        # sentence, silently degrading to the weaker rule-based
+                        # fallback.
+                        "max_tokens": 400,
+                    },
+                )
+            except Exception as gateway_exc:
+                logger.warning(f"[diagnose_node] Local gateway unavailable, trying Groq: {gateway_exc}")
+                result = {"success": False, "error": str(gateway_exc)}
         
         # Parse AI response
         errors: List[DiagnosisError] = []
@@ -739,6 +784,8 @@ async def _load_learner_concept_overlay(
 
 async def _jit_graph_extract_node(state: TraceCAGState) -> Dict[str, Any]:
     """Extract compact JIT graph payload for downstream retrieval/generation."""
+    if _state_resolved_mode(state) == "free_chat":
+        return {"jit_soft_graph": None, "jit_graph_meta": {"enabled": False, "skipped": "free_chat"}}
     user_input = str(state.get("user_input") or "").strip()
     if not user_input:
         return {"jit_soft_graph": None, "jit_graph_meta": {}}
@@ -823,14 +870,18 @@ async def vietnamese_node(state: TraceCAGState) -> Dict[str, Any]:
         native_hint: Optional[str] = None
         models_used: list[str] = []
 
-        qwen_result = await gateway.execute_task(
-            "chat",
-            {
-                "message": hint_prompt,
-                "system": system_prompt,
-                "max_tokens": 200,
-            },
-        )
+        gateway_models = getattr(gateway, "_models", None)
+        if isinstance(gateway_models, dict) and "qwen" not in gateway_models:
+            qwen_result = {"success": False, "error": "Model 'qwen' not registered"}
+        else:
+            qwen_result = await gateway.execute_task(
+                "chat",
+                {
+                    "message": hint_prompt,
+                    "system": system_prompt,
+                    "max_tokens": 200,
+                },
+            )
         if qwen_result.get("success") and qwen_result.get("data"):
             raw = qwen_result["data"]
             native_hint = raw if isinstance(raw, str) else raw.get("text") or raw.get("response", "")

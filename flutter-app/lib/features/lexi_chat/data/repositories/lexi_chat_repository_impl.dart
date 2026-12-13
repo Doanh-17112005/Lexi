@@ -9,7 +9,8 @@ import 'package:lexilingo_app/features/lexi_chat/domain/repositories/lexi_chat_r
 const _tag = 'LexiChatRepositoryImpl';
 
 /// Repository implementation for Lexi Chat.
-class LexiChatRepositoryImpl implements LexiChatRepository {
+class LexiChatRepositoryImpl
+    implements LexiChatRepository, LexiModeAwareRepository {
   final LexiChatDataSource dataSource;
 
   LexiChatRepositoryImpl({required this.dataSource});
@@ -32,6 +33,34 @@ class LexiChatRepositoryImpl implements LexiChatRepository {
     String? storyContext,
     String? idempotencyKey,
   }) {
+    return sendMessageInMode(
+      userId: userId,
+      sessionId: sessionId,
+      message: message,
+      inputType: inputType,
+      audioBase64: audioBase64,
+      enableTts: enableTts,
+      learnerLevel: learnerLevel,
+      nativeLanguage: nativeLanguage,
+      storyContext: storyContext,
+      idempotencyKey: idempotencyKey,
+    );
+  }
+
+  @override
+  Future<LexiMessage> sendMessageInMode({
+    required String userId,
+    required String sessionId,
+    required String message,
+    String inputType = 'text',
+    String? audioBase64,
+    bool enableTts = true,
+    String learnerLevel = 'B1',
+    String nativeLanguage = 'vi',
+    String? storyContext,
+    String? idempotencyKey,
+    String mode = 'smart_auto',
+  }) {
     return dataSource.sendMessage(
       userId: userId,
       sessionId: sessionId,
@@ -43,6 +72,7 @@ class LexiChatRepositoryImpl implements LexiChatRepository {
       nativeLanguage: nativeLanguage,
       storyContext: storyContext,
       idempotencyKey: idempotencyKey,
+      mode: mode,
     );
   }
 
@@ -150,6 +180,32 @@ class LexiChatRepositoryImpl implements LexiChatRepository {
     String nativeLanguage = 'vi',
     String? storyContext,
   }) {
+    return sendMessageStreamInMode(
+      userId: userId,
+      sessionId: sessionId,
+      message: message,
+      inputType: inputType,
+      audioBase64: audioBase64,
+      enableTts: enableTts,
+      learnerLevel: learnerLevel,
+      nativeLanguage: nativeLanguage,
+      storyContext: storyContext,
+    );
+  }
+
+  @override
+  Stream<LexiStreamEvent> sendMessageStreamInMode({
+    required String userId,
+    required String sessionId,
+    required String message,
+    String inputType = 'text',
+    String? audioBase64,
+    bool enableTts = true,
+    String learnerLevel = 'B1',
+    String nativeLanguage = 'vi',
+    String? storyContext,
+    String mode = 'smart_auto',
+  }) {
     return dataSource.sendMessageStream(
       userId: userId,
       sessionId: sessionId,
@@ -160,6 +216,7 @@ class LexiChatRepositoryImpl implements LexiChatRepository {
       learnerLevel: learnerLevel,
       nativeLanguage: nativeLanguage,
       storyContext: storyContext,
+      mode: mode,
     );
   }
 }

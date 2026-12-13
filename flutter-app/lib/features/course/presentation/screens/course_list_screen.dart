@@ -3,10 +3,14 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/widgets/widgets.dart';
+import 'package:lexilingo_app/core/widgets/illustrated/lexi_illustrated_widgets.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
+import 'package:lexilingo_app/core/widgets/universe/universe_widgets.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
 import 'package:lexilingo_app/features/course/presentation/providers/course_provider.dart';
 import 'package:lexilingo_app/features/course/presentation/screens/course_detail_screen.dart';
 import 'package:lexilingo_app/features/course/presentation/screens/category_detail_screen.dart';
+import 'package:lexilingo_app/features/course/presentation/widgets/lexi_galaxy/lexi_galaxy_view.dart';
 import 'package:lexilingo_app/features/course/domain/entities/course_entity.dart';
 import 'package:lexilingo_app/features/course/domain/entities/course_category_entity.dart';
 
@@ -21,6 +25,7 @@ class CourseListScreen extends StatefulWidget {
 
 class _CourseListScreenState extends State<CourseListScreen> {
   final ScrollController _scrollController = ScrollController();
+  bool _showGalaxyView = true;
 
   @override
   void initState() {
@@ -50,161 +55,80 @@ class _CourseListScreenState extends State<CourseListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryAccent = AppColorRoles.primary(isDark);
+    final u = context.universe;
 
     return Scaffold(
-      body: Consumer<CourseProvider>(
-        builder: (context, provider, child) {
-          return Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1180),
-              child: CustomScrollView(
-                controller: _scrollController,
-                slivers: [
-                  // Modern SliverAppBar with gradient
-                  SliverAppBar(
-                    expandedHeight: 100,
-                    floating: true,
-                    pinned: true,
-                    backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-                    automaticallyImplyLeading: false,
-                    flexibleSpace: FlexibleSpaceBar(
-                      background: SafeArea(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(10),
-                                    decoration: BoxDecoration(
-                                      color: primaryAccent,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Icon(
-                                      Icons.explore,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.surface,
-                                      size: 24,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'course.discoverCourses'.tr(),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .headlineSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                      ),
-                                      Text(
-                                        'course.coursesAvailablePlural'.plural(provider.courses.length),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(color: Colors.grey[600]),
-                                      ),
-                                    ],
-                                  ),
-                                  const Spacer(),
-                                  Stack(
-                                    children: [
-                                      Container(
-                                        decoration: BoxDecoration(
-                                          color: provider.hasActiveFilters
-                                              ? primaryAccent
-                                              : primaryAccent.withValues(
-                                                  alpha: 0.14,
-                                                ),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                        ),
-                                        child: IconButton(
-                                          icon: Icon(
-                                            Icons.tune_rounded,
-                                            color: provider.hasActiveFilters
-                                                ? Colors.white
-                                                : primaryAccent,
-                                          ),
-                                          onPressed: () =>
-                                              _showFilterSheet(context),
-                                          tooltip: 'common.filter'.tr(),
-                                        ),
-                                      ),
-                                      if (provider.hasActiveFilters)
-                                        Positioned(
-                                          top: 6,
-                                          right: 6,
-                                          child: Container(
-                                            width: 8,
-                                            height: 8,
-                                            decoration: BoxDecoration(
-                                              color: Colors.amber,
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: Theme.of(
-                                                  context,
-                                                ).scaffoldBackgroundColor,
-                                                width: 1.5,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
+      backgroundColor: u.scaffoldBackground,
+      body: SafeArea(
+        child: Consumer<CourseProvider>(
+          builder: (context, provider, child) {
+            final useGalaxy = _showGalaxyView && !provider.hasActiveFilters;
+
+            return Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1220),
+                child: CustomScrollView(
+                  controller: _scrollController,
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                        child: _CourseObservatoryHeader(
+                          courseCount: provider.courses.length,
+                          showGalaxy: useGalaxy,
+                          hasActiveFilters: provider.hasActiveFilters,
+                          onToggleMode: (galaxy) async {
+                            if (galaxy && provider.hasActiveFilters) {
+                              await provider.clearFilters();
+                            }
+                            if (!mounted) return;
+                            setState(() => _showGalaxyView = galaxy);
+                          },
+                          onOpenFilter: () => _showFilterSheet(context),
                         ),
                       ),
                     ),
-                    actions: const [],
-                  ),
 
-                  // Hero banner below heading
-                  const SliverToBoxAdapter(child: _CourseBanner()),
+                    if (useGalaxy)
+                      const SliverPadding(
+                        padding: EdgeInsets.fromLTRB(16, 4, 16, 28),
+                        sliver: SliverToBoxAdapter(child: LexiGalaxyView()),
+                      )
+                    else ...[
+                      // Hero banner below heading in List mode
+                      const SliverToBoxAdapter(child: _CourseBanner()),
 
-                  // Content
-                  if ((provider.isLoadingCourses ||
-                          provider.isLoadingCategories) &&
-                      provider.courses.isEmpty &&
-                      provider.categories.isEmpty)
-                    const SliverFillRemaining(
-                      child: Center(child: LottieLoadingWidget.medium()),
-                    )
-                  else if (provider.coursesError != null &&
-                      provider.courses.isEmpty)
-                    SliverFillRemaining(
-                      child: ErrorDisplayWidget.fromMessage(
-                        message: provider.coursesError!,
-                        onRetry: () {
-                          provider.refreshCourses();
-                          provider.loadCategories();
-                        },
-                      ),
-                    )
-                  else if (provider.courses.isEmpty)
-                    SliverFillRemaining(child: EmptyStateWidget.courses())
-                  else
-                    _buildCourseContent(context, provider),
-                ],
+                      // Content
+                      if ((provider.isLoadingCourses ||
+                              provider.isLoadingCategories) &&
+                          provider.courses.isEmpty &&
+                          provider.categories.isEmpty)
+                        const SliverFillRemaining(
+                          child: Center(child: LottieLoadingWidget.medium()),
+                        )
+                      else if (provider.coursesError != null &&
+                          provider.courses.isEmpty)
+                        SliverFillRemaining(
+                          child: ErrorDisplayWidget.fromMessage(
+                            message: provider.coursesError!,
+                            onRetry: () {
+                              provider.refreshCourses();
+                              provider.loadCategories();
+                            },
+                          ),
+                        )
+                      else if (provider.courses.isEmpty)
+                        SliverFillRemaining(child: EmptyStateWidget.courses())
+                      else
+                        _buildCourseContent(context, provider),
+                    ],
+                  ],
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -445,78 +369,36 @@ class _CourseBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
+    if (u.isChristmasWinter) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        child: WinterHeroCard(
+          badgeLabel: 'Winter Study',
+          badgeIcon: Icons.ac_unit_rounded,
+          title: 'course.startLearning'.tr(),
+          subtitle: 'course.pickCoursePrompt'.tr(),
+          padding: const EdgeInsets.all(18),
+          leading: const OtterMascotWidget(
+            expression: OtterExpression.happy,
+            santaCostume: true,
+            size: 64,
+          ),
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Stack(
-          children: [
-            // Banner image
-            Image.asset(
-              'assets/course/banner_course.png',
-              width: double.infinity,
-              height: 130,
-              fit: BoxFit.cover,
-            ),
-            // Subtle overlay so text is readable
-            Container(
-              height: 130,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerRight,
-                  end: Alignment.centerLeft,
-                  colors: [
-                    (isDark ? Colors.black : const Color(0xFF0D47A1))
-                        .withValues(alpha: 0.55),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-            // Text overlay
-            Positioned(
-              right: 20,
-              top: 0,
-              bottom: 0,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    'course.startLearning'.tr(),
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      shadows: [
-                        Shadow(
-                          color: Colors.black.withValues(alpha: 0.4),
-                          blurRadius: 6,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'course.pickCoursePrompt'.tr(),
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.9),
-                      fontSize: 12,
-                      height: 1.4,
-                      shadows: [
-                        Shadow(
-                          color: Colors.black.withValues(alpha: 0.3),
-                          blurRadius: 4,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+      child: LexiIllustratedBanner(
+        scene: LexiIllustrationSceneType.vocabCefr,
+        title: 'course.startLearning'.tr(),
+        description: 'course.pickCoursePrompt'.tr(),
+        compact: true,
+        trailing: const OtterMascotWidget(
+          expression: OtterExpression.happy,
+          santaCostume: false,
+          size: 48,
         ),
       ),
     );
@@ -551,6 +433,50 @@ class _CategorySection extends StatelessWidget {
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isCompactMobile = screenWidth < 390;
+    final u = context.universe;
+
+    final headerRow = Row(
+      children: [
+        Container(
+          padding: EdgeInsets.all(isCompactMobile ? 7 : 8),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(
+            icon,
+            color: color,
+            size: isCompactMobile ? 18 : 20,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: u.textPrimary,
+                ),
+              ),
+              Text(
+                description,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: u.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (onSeeAll != null)
+          TextButton(
+            onPressed: onSeeAll,
+            child: Text('common.seeAll'.tr()),
+          ),
+      ],
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -561,47 +487,20 @@ class _CategorySection extends StatelessWidget {
             horizontal: isCompactMobile ? 14 : 16,
             vertical: isCompactMobile ? 6 : 8,
           ),
-          child: Row(
-            children: [
-              Container(
-                padding: EdgeInsets.all(isCompactMobile ? 7 : 8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  icon,
-                  color: color,
-                  size: isCompactMobile ? 18 : 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      description,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: Colors.grey[600]),
-                    ),
-                  ],
-                ),
-              ),
-              if (onSeeAll != null)
-                TextButton(
-                  onPressed: onSeeAll,
-                  child: Text('common.seeAll'.tr()),
-                ),
-            ],
-          ),
+          child: u.isChristmasWinter
+              ? Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isCompactMobile ? 10 : 12,
+                    vertical: isCompactMobile ? 7 : 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: u.frostedSurface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: u.borderSubtle),
+                  ),
+                  child: headerRow,
+                )
+              : headerRow,
         ),
 
         // Horizontal Course List with staggered animation
@@ -1979,6 +1878,236 @@ class _LangBadge extends StatelessWidget {
           fontSize: 10,
           fontWeight: FontWeight.bold,
           color: isSelected ? Colors.white : color,
+        ),
+      ),
+    );
+  }
+}
+
+class _CourseObservatoryHeader extends StatelessWidget {
+  const _CourseObservatoryHeader({
+    required this.courseCount,
+    required this.showGalaxy,
+    required this.hasActiveFilters,
+    required this.onToggleMode,
+    required this.onOpenFilter,
+  });
+
+  final int courseCount;
+  final bool showGalaxy;
+  final bool hasActiveFilters;
+  final ValueChanged<bool> onToggleMode;
+  final VoidCallback onOpenFilter;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = context.universe;
+
+    return UniverseCard(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isCompact = constraints.maxWidth < 560;
+
+          final titleBlock = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: u.tealContainer,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: u.teal.withValues(alpha: 0.35)),
+                ),
+                child: Icon(
+                  showGalaxy ? Icons.public_rounded : Icons.explore_rounded,
+                  color: u.tealText,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      showGalaxy
+                          ? 'course.galaxyTitle'.tr()
+                          : 'course.discoverCourses'.tr(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: u.textPrimary,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    Text(
+                      'course.coursesAvailablePlural'.plural(courseCount),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: u.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+
+          final controls = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _ViewModeToggle(
+                showGalaxy: showGalaxy,
+                onChanged: onToggleMode,
+              ),
+              const SizedBox(width: 8),
+              Stack(
+                children: [
+                  IconButton(
+                    icon: Icon(
+                      Icons.tune_rounded,
+                      color: hasActiveFilters ? u.onTeal : u.textPrimary,
+                      size: 20,
+                    ),
+                    style: IconButton.styleFrom(
+                      backgroundColor:
+                          hasActiveFilters ? u.teal : u.surfaceAlt,
+                      side: BorderSide(color: u.borderSubtle),
+                      minimumSize: const Size(38, 38),
+                    ),
+                    onPressed: onOpenFilter,
+                    tooltip: 'common.filter'.tr(),
+                  ),
+                  if (hasActiveFilters)
+                    Positioned(
+                      top: 5,
+                      right: 5,
+                      child: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: u.amber,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+
+          if (isCompact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                titleBlock,
+                const SizedBox(height: 12),
+                controls,
+              ],
+            );
+          }
+
+          return Row(
+            children: [
+              Expanded(child: titleBlock),
+              const SizedBox(width: 12),
+              controls,
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ViewModeToggle extends StatelessWidget {
+  const _ViewModeToggle({
+    required this.showGalaxy,
+    required this.onChanged,
+  });
+
+  final bool showGalaxy;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = context.universe;
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: u.surfaceAlt,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: u.borderSubtle),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ModeTabButton(
+            icon: Icons.public_rounded,
+            label: 'course.galaxyViewMap'.tr(),
+            selected: showGalaxy,
+            onTap: () => onChanged(true),
+          ),
+          _ModeTabButton(
+            icon: Icons.view_list_rounded,
+            label: 'course.galaxyViewList'.tr(),
+            selected: !showGalaxy,
+            onTap: () => onChanged(false),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeTabButton extends StatelessWidget {
+  const _ModeTabButton({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = context.universe;
+    return Material(
+      color: selected ? u.surface : Colors.transparent,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(9),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 15,
+                color: selected ? u.tealText : u.textMuted,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: selected ? u.textPrimary : u.textMuted,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

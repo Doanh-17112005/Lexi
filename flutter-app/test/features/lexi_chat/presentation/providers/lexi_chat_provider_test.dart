@@ -433,5 +433,66 @@ void main() {
         returnsNormally,
       );
     });
+
+    test('stopAudio and toggleTts clear active audio playback state cleanly', () async {
+      var playCount = 0;
+      var stopCount = 0;
+      String? lastPlayedUri;
+
+      final provider = LexiChatProvider(
+        repository: _FakeLexiChatRepository(),
+        aiClient: AiApiClient(),
+        ttsPlayHandler: (dataUri, speed) async {
+          playCount += 1;
+          lastPlayedUri = dataUri;
+        },
+        ttsStopHandler: () async {
+          stopCount += 1;
+        },
+      );
+      addTearDown(provider.dispose);
+
+      expect(provider.isPlayingAudio, isFalse);
+      expect(provider.playingMessageId, isNull);
+
+      final msgWithAudio = LexiMessage(
+        id: 'assistant-audio-1',
+        role: 'assistant',
+        content: 'Hello there!',
+        timestamp: DateTime.parse('2026-05-30T00:00:01Z'),
+        audioBase64: 'UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=',
+      );
+
+      await provider.togglePlayAudio(msgWithAudio);
+      expect(playCount, 1);
+      expect(lastPlayedUri, startsWith('data:audio/wav;base64,'));
+      expect(provider.isPlayingAudio, isTrue);
+      expect(provider.playingMessageId, msgWithAudio.id);
+      expect(provider.isPlayingMessage(msgWithAudio.id), isTrue);
+
+      final stopBeforeToggleOff = stopCount;
+      await provider.togglePlayAudio(msgWithAudio);
+      expect(stopCount, stopBeforeToggleOff + 1);
+      expect(provider.isPlayingAudio, isFalse);
+      expect(provider.playingMessageId, isNull);
+      expect(provider.isPlayingMessage(msgWithAudio.id), isFalse);
+
+      await provider.togglePlayAudio(msgWithAudio);
+      expect(provider.isPlayingAudio, isTrue);
+      await provider.stopAudio();
+      expect(provider.isPlayingAudio, isFalse);
+      expect(provider.playingMessageId, isNull);
+      expect(provider.isPlayingMessage(msgWithAudio.id), isFalse);
+
+      await provider.togglePlayAudio(msgWithAudio);
+      expect(provider.isPlayingAudio, isTrue);
+      final stopBeforeMute = stopCount;
+      provider.toggleTts();
+      await Future<void>.delayed(Duration.zero);
+      expect(stopCount, greaterThan(stopBeforeMute));
+      expect(provider.ttsEnabled, isFalse);
+      expect(provider.isPlayingAudio, isFalse);
+      expect(provider.playingMessageId, isNull);
+    });
   });
 }

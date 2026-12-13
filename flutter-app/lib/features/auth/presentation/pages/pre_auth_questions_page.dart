@@ -4,6 +4,7 @@ import 'package:lexilingo_app/core/l10n/app_localizations.dart';
 import 'package:lexilingo_app/core/widgets/language_flag.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
 import 'package:lexilingo_app/core/widgets/language_switcher_button.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 
 /// Answers collected during the pre-authentication onboarding flow.
 class PreAuthAnswers {
@@ -125,11 +126,11 @@ class _PreAuthQuestionsPageState extends State<PreAuthQuestionsPage>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.accentMintDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.scaffoldBackground,
       body: FadeTransition(
         opacity: _fadeAnimation,
         child: SafeArea(
@@ -149,7 +150,7 @@ class _PreAuthQuestionsPageState extends State<PreAuthQuestionsPage>
                           onPressed: _goBack,
                           icon: Icon(
                             Icons.arrow_back_rounded,
-                            color: isDark ? Colors.white : AppColors.textDark,
+                            color: u.textPrimary,
                           ),
                         ),
                         Expanded(
@@ -158,16 +159,14 @@ class _PreAuthQuestionsPageState extends State<PreAuthQuestionsPage>
                             textAlign: TextAlign.center,
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w600,
-                              color: isDark ? Colors.white : AppColors.textDark,
+                              color: u.textPrimary,
                             ),
                           ),
                         ),
                         Text(
                           '${_currentPage + 1}/$_totalPages',
                           style: theme.textTheme.labelLarge?.copyWith(
-                            color: isDark
-                                ? Colors.white60
-                                : AppColors.textSlate,
+                            color: u.textMuted,
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -181,12 +180,8 @@ class _PreAuthQuestionsPageState extends State<PreAuthQuestionsPage>
                       child: LinearProgressIndicator(
                         value: (_currentPage + 1) / _totalPages,
                         minHeight: 6,
-                        backgroundColor: isDark
-                            ? AppColors.slate800
-                            : AppColors.slate200,
-                        valueColor: const AlwaysStoppedAnimation(
-                          AppColors.accentMint,
-                        ),
+                        backgroundColor: u.surfaceAlt,
+                        valueColor: AlwaysStoppedAnimation(u.teal),
                       ),
                     ),
                     const SizedBox(height: 20),
@@ -212,8 +207,8 @@ class _PreAuthQuestionsPageState extends State<PreAuthQuestionsPage>
                       child: ElevatedButton(
                         onPressed: _goNext,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.accentMint,
-                          foregroundColor: AppColors.accentMintDark,
+                          backgroundColor: isWinter ? u.christmasRed : u.teal,
+                          foregroundColor: isWinter ? Colors.white : u.onTeal,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
@@ -267,18 +262,10 @@ class _PreAuthQuestionsPageState extends State<PreAuthQuestionsPage>
           const SizedBox(height: 20),
           // Icon
           Center(
-            child: Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                color: AppColors.accentMint.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.person_outline_rounded,
-                size: 44,
-                color: AppColors.accentMint,
-              ),
+            child: OtterMascotWidget(
+              expression: OtterExpression.happy,
+              santaCostume: context.universe.isChristmasWinter,
+              size: 80,
             ),
           ),
           const SizedBox(height: 24),

@@ -13,8 +13,11 @@ import 'package:lexilingo_app/core/voice/duplex_voice_client.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/illustrated/lexi_illustrated_widgets.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/auth/presentation/providers/auth_provider.dart';
 import 'package:lexilingo_app/features/user/presentation/providers/settings_provider.dart';
+import 'package:lexilingo_app/features/lexi_chat/domain/entities/lexi_chat_mode.dart';
 import 'package:lexilingo_app/features/lexi_chat/domain/entities/lexi_message.dart';
 import 'package:lexilingo_app/features/lexi_chat/presentation/providers/lexi_chat_provider.dart';
 import 'package:lexilingo_app/features/lexi_chat/presentation/widgets/lexi_dialogue_bubble.dart';
@@ -79,6 +82,7 @@ class _LexiChatPageState extends State<LexiChatPage>
     super.initState();
     // Restore latest session first; create new only when needed.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final provider = context.read<LexiChatProvider>();
       provider.syncTtsWithGlobalSound(
         context.read<SettingsProvider>().soundEnabled,
@@ -100,7 +104,15 @@ class _LexiChatPageState extends State<LexiChatPage>
     // (e.g. switched in Settings while this page stays alive under the
     // bottom-nav IndexedStack), keeping Lexi's native-language hint in
     // sync with whatever the UI is currently displaying.
-    context.read<LexiChatProvider>().setNativeLanguage(_nativeLanguage);
+    final lang = _nativeLanguage;
+    final provider = context.read<LexiChatProvider>();
+    if (provider.nativeLanguage != lang) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          provider.setNativeLanguage(lang);
+        }
+      });
+    }
   }
 
   String get _userId {
@@ -409,23 +421,49 @@ class _LexiChatPageState extends State<LexiChatPage>
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
     }
 
+    final u = context.universe;
     return Scaffold(
       key: _scaffoldKey,
+      backgroundColor: u.scaffoldBackground,
       drawer: _buildSessionDrawer(isDark),
       body: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: isDark
-                ? [AppColors.surfaceDarkInk, AppColors.backgroundDark]
-                : [AppColors.backgroundLight, AppColors.grey50],
+            colors: u.isChristmasWinter
+                ? [Colors.transparent, Colors.transparent]
+                : (isDark
+                      ? [AppColors.surfaceDarkInk, AppColors.backgroundDark]
+                      : [AppColors.backgroundLight, AppColors.grey50]),
           ),
         ),
         child: SafeArea(
           child: Column(
             children: [
-              _buildHeader(isDark),
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  _buildHeader(isDark),
+                  if (u.isChristmasWinter)
+                    Positioned(
+                      left: 16,
+                      right: 16,
+                      top: -2,
+                      child: IgnorePointer(
+                        child: Image.asset(
+                          ChristmasWonderlandArtwork.headerGarlandAsset,
+                          height: 18,
+                          width: double.infinity,
+                          fit: BoxFit.contain,
+                          alignment: Alignment.topCenter,
+                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              _buildModeSelectorBar(isDark),
               Expanded(child: _buildMessageList(isDark)),
               _buildInputBar(isDark),
             ],
@@ -437,163 +475,455 @@ class _LexiChatPageState extends State<LexiChatPage>
 
   // ── Minimalist Header ────────────────────────────────────────────────────
   Widget _buildHeader(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: isDark
-            ? AppColors.surfaceDark.withValues(alpha: 0.95)
-            : Colors.white.withValues(alpha: 0.95),
-        border: Border(
-          bottom: BorderSide(
-            color: isDark ? AppColors.surfaceDarkChat : AppColors.chatBgLight,
-            width: 1,
+    final u = context.universe;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxWidth < 460;
+        return Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: isCompact ? 8 : 12,
+            vertical: 10,
           ),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              color: isDark
-                  ? AppColors.surfaceDarkChat
-                  : AppColors.backgroundLight,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: Icon(
-                Icons.menu_rounded,
-                color: isDark ? Colors.white70 : AppColors.textDark,
-                size: 20,
+          decoration: BoxDecoration(
+            color: u.isChristmasWinter
+                ? u.headerGlassSurface
+                : (isDark
+                      ? AppColors.surfaceDark.withValues(alpha: 0.95)
+                      : Colors.white.withValues(alpha: 0.95)),
+            border: Border(
+              bottom: BorderSide(
+                color: u.isChristmasWinter
+                    ? u.frostBorder
+                    : (isDark
+                          ? AppColors.surfaceDarkChat
+                          : AppColors.chatBgLight),
+                width: 1,
               ),
-              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-              tooltip: 'lexiChat.tooltipSessionHistory'.tr(),
             ),
           ),
-          const SizedBox(width: 10),
-          // Title
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'lexiChat.title'.tr(),
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    color: isDark ? Colors.white : AppColors.textDark,
-                    letterSpacing: -0.3,
+          child: Row(
+            children: [
+              Container(
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppColors.surfaceDarkChat
+                      : AppColors.backgroundLight,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: IconButton(
+                  icon: Icon(
+                    Icons.menu_rounded,
+                    color: isDark ? Colors.white70 : AppColors.textDark,
+                    size: 20,
                   ),
+                  onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                  tooltip: 'lexiChat.tooltipSessionHistory'.tr(),
                 ),
-                Consumer<LexiChatProvider>(
-                  builder: (_, provider, __) {
-                    final status = provider.isLexiThinking
-                        ? 'lexiChat.statusThinking'.tr()
-                        : (provider.isLexiTyping
-                              ? 'lexiChat.statusTyping'.tr()
-                              : 'lexiChat.statusIdle'.tr());
-                    final isActive =
-                        provider.isLexiThinking || provider.isLexiTyping;
-                    return Text(
-                      status,
+              ),
+              SizedBox(width: isCompact ? 6 : 10),
+              Consumer<LexiChatProvider>(
+                builder: (_, provider, __) {
+                  final expression = provider.isLexiThinking
+                      ? OtterExpression.thinking
+                      : OtterExpression.happy;
+                  return OtterMascotWidget(
+                    expression: expression,
+                    santaCostume: u.isChristmasWinter,
+                    size: isCompact ? 32 : 36,
+                  );
+                },
+              ),
+              SizedBox(width: isCompact ? 6 : 10),
+              // Title
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'lexiChat.title'.tr(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
-                        color: isActive
-                            ? AppColorRoles.primary(isDark)
-                            : (isDark ? Colors.white54 : AppColors.textGrey),
-                        fontWeight: isActive
-                            ? FontWeight.w600
-                            : FontWeight.w500,
+                        fontSize: isCompact ? 16 : 19,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? Colors.white : AppColors.textDark,
+                        letterSpacing: -0.3,
                       ),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-          // TTS toggle
-          Consumer<LexiChatProvider>(
-            builder: (_, provider, __) {
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (provider.ttsEnabled) ...[
-                    Container(
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? AppColors.surfaceDarkChat
-                            : AppColors.backgroundLight,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: InkWell(
-                        onTap: provider.cycleTtsSpeed,
-                        borderRadius: BorderRadius.circular(12),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 10,
+                    ),
+                    Consumer<LexiChatProvider>(
+                      builder: (_, provider, __) {
+                        final isVi =
+                            Localizations.localeOf(context).languageCode ==
+                            'vi';
+                        final String idleLabel;
+                        if (provider.selectedMode == LexiChatModes.smartAuto &&
+                            provider.resolvedMode != null) {
+                          idleLabel =
+                              '${LexiChatModes.labelFor(LexiChatModes.smartAuto, isVi: isVi)} · ${LexiChatModes.labelFor(provider.resolvedMode, isVi: isVi)}';
+                        } else if (provider.selectedMode !=
+                            LexiChatModes.smartAuto) {
+                          idleLabel = LexiChatModes.labelFor(
+                            provider.selectedMode,
+                            isVi: isVi,
+                          );
+                        } else {
+                          idleLabel = 'lexiChat.statusIdle'.tr();
+                        }
+                        final status = provider.isLexiThinking
+                            ? 'lexiChat.statusThinking'.tr()
+                            : (provider.isLexiTyping
+                                  ? 'lexiChat.statusTyping'.tr()
+                                  : idleLabel);
+                        final isActive =
+                            provider.isLexiThinking || provider.isLexiTyping;
+                        return Text(
+                          status,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isActive
+                                ? AppColorRoles.primary(isDark)
+                                : (isDark
+                                      ? Colors.white54
+                                      : AppColors.textGrey),
+                            fontWeight: isActive
+                                ? FontWeight.w600
+                                : FontWeight.w500,
                           ),
-                          child: Text(
-                            provider.ttsSpeedLabel,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppColorRoles.primary(isDark),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              // TTS toggle & Stop controls
+              Consumer<LexiChatProvider>(
+                builder: (_, provider, __) {
+                  final isVi =
+                      Localizations.localeOf(context).languageCode == 'vi';
+                  final primary = AppColorRoles.primary(isDark);
+                  final muteAccent = provider.ttsEnabled
+                      ? primary
+                      : AppColors.errorBright;
+
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (provider.isPlayingAudio) ...[
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            key: const Key('lexi_header_stop_audio_button'),
+                            onTap: provider.stopAudio,
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              padding: isCompact
+                                  ? const EdgeInsets.all(8)
+                                  : const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                              decoration: BoxDecoration(
+                                color: AppColors.errorBright.withValues(
+                                  alpha: isDark ? 0.2 : 0.1,
+                                ),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: AppColors.errorBright.withValues(
+                                    alpha: 0.4,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.stop_circle_rounded,
+                                    color: AppColors.errorBright,
+                                    size: 18,
+                                  ),
+                                  if (!isCompact) ...[
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      isVi ? 'Dừng' : 'Stop',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.errorBright,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      if (provider.ttsEnabled) ...[
+                        Container(
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppColors.surfaceDarkChat
+                                : AppColors.backgroundLight,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: InkWell(
+                            onTap: provider.cycleTtsSpeed,
+                            borderRadius: BorderRadius.circular(12),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: isCompact ? 7 : 10,
+                                vertical: isCompact ? 8 : 10,
+                              ),
+                              child: Text(
+                                provider.ttsSpeedLabel,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Material(
+                        color: Colors.transparent,
+                        child: Tooltip(
+                          message: 'lexiChat.tooltipToggleVoice'.tr(),
+                          child: InkWell(
+                            key: const Key('lexi_header_tts_toggle_button'),
+                            onTap: provider.toggleTts,
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              padding: isCompact
+                                  ? const EdgeInsets.all(8)
+                                  : const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                              decoration: BoxDecoration(
+                                color: provider.ttsEnabled
+                                    ? (isDark
+                                          ? AppColors.surfaceDarkChat
+                                          : AppColors.backgroundLight)
+                                    : AppColors.errorBright.withValues(
+                                        alpha: isDark ? 0.16 : 0.08,
+                                      ),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: muteAccent.withValues(
+                                    alpha: provider.ttsEnabled ? 0.25 : 0.35,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    provider.ttsEnabled
+                                        ? Icons.volume_up_rounded
+                                        : Icons.volume_off_rounded,
+                                    color: muteAccent,
+                                    size: 18,
+                                  ),
+                                  if (!isCompact) ...[
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      provider.ttsEnabled
+                                          ? (isVi ? 'Tự đọc' : 'Voice on')
+                                          : (isVi ? 'Tắt tiếng' : 'Muted'),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: muteAccent,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  Container(
-                    decoration: BoxDecoration(
-                      color: isDark
+                    ],
+                  );
+                },
+              ),
+              SizedBox(width: isCompact ? 4 : 8),
+              Container(
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppColors.surfaceDarkChat
+                      : AppColors.backgroundLight,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: IconButton(
+                  icon: Icon(
+                    Icons.add_comment_outlined,
+                    color: isDark ? Colors.white70 : AppColors.textDark,
+                    size: 20,
+                  ),
+                  onPressed: () => context
+                      .read<LexiChatProvider>()
+                      .createNewSession(_userId),
+                  tooltip: 'lexiChat.tooltipNewChat'.tr(),
+                  padding: const EdgeInsets.all(8),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildModeSelectorBar(bool isDark) {
+    final u = context.universe;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final primary = AppColorRoles.primary(isDark);
+
+    return Consumer<LexiChatProvider>(
+      builder: (_, provider, __) {
+        final resolved = provider.resolvedMode;
+        return Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: u.isChristmasWinter
+                ? u.headerGlassSurface.withValues(alpha: 0.72)
+                : (isDark
+                      ? AppColors.surfaceDark.withValues(alpha: 0.86)
+                      : Colors.white.withValues(alpha: 0.90)),
+            border: Border(
+              bottom: BorderSide(
+                color: u.isChristmasWinter
+                    ? u.frostBorder
+                    : (isDark
                           ? AppColors.surfaceDarkChat
-                          : AppColors.backgroundLight,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: IconButton(
-                      icon: Icon(
-                        provider.ttsEnabled
-                            ? Icons.volume_up_rounded
-                            : Icons.volume_off_rounded,
-                        color: provider.ttsEnabled
-                            ? AppColorRoles.primary(isDark)
-                            : (isDark ? Colors.white38 : AppColors.textGrey),
-                        size: 20,
-                      ),
-                      onPressed: provider.toggleTts,
-                      tooltip: 'lexiChat.tooltipToggleVoice'.tr(),
-                      padding: const EdgeInsets.all(8),
+                          : AppColors.chatBgLight),
+                width: 1,
+              ),
+            ),
+          ),
+          child: Row(
+            children: [
+              if (resolved != null) ...[
+                Container(
+                  key: const Key('lexi_active_mode_badge'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: primary.withValues(alpha: isDark ? 0.18 : 0.10),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: primary.withValues(alpha: 0.35),
+                      width: 1,
                     ),
                   ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(width: 8),
-          Container(
-            decoration: BoxDecoration(
-              color: isDark
-                  ? AppColors.surfaceDarkChat
-                  : AppColors.backgroundLight,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: IconButton(
-              icon: Icon(
-                Icons.add_comment_outlined,
-                color: isDark ? Colors.white70 : AppColors.textDark,
-                size: 20,
+                  child: Text(
+                    LexiChatModes.labelFor(resolved, isVi: isVi),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  itemCount: LexiChatModes.all.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 6),
+                  itemBuilder: (_, index) {
+                    final option = LexiChatModes.all[index];
+                    final isSelected = provider.selectedMode == option.id;
+                    final isAutoResolved =
+                        provider.selectedMode == LexiChatModes.smartAuto &&
+                        resolved == option.id;
+                    return Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        key: Key('lexi_mode_chip_${option.id}'),
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => provider.setMode(option.id),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? primary.withValues(
+                                    alpha: isDark ? 0.22 : 0.12,
+                                  )
+                                : (isAutoResolved
+                                      ? primary.withValues(alpha: 0.06)
+                                      : (isDark
+                                            ? AppColors.surfaceDarkChat
+                                            : AppColors.backgroundLight)),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: isSelected
+                                  ? primary
+                                  : (isAutoResolved
+                                        ? primary.withValues(alpha: 0.45)
+                                        : (isDark
+                                              ? AppColors.surfaceDarkChat
+                                              : AppColors.chatBgLight)),
+                              width: 1,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                option.icon,
+                                size: 13,
+                                color: isSelected || isAutoResolved
+                                    ? primary
+                                    : (isDark
+                                          ? Colors.white60
+                                          : AppColors.textGrey),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                option.label(isVi: isVi),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: isSelected || isAutoResolved
+                                      ? primary
+                                      : (isDark
+                                            ? Colors.white70
+                                            : AppColors.textDark),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
-              onPressed: () =>
-                  context.read<LexiChatProvider>().createNewSession(_userId),
-              tooltip: 'lexiChat.tooltipNewChat'.tr(),
-              padding: const EdgeInsets.all(8),
-            ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -783,6 +1113,18 @@ class _LexiChatPageState extends State<LexiChatPage>
             .where((message) => !_isEmptyStreamingLexiMessage(message))
             .toList(growable: false);
         final isResponding = provider.isLexiResponding;
+        final isWelcomeLanding =
+            !isResponding &&
+            (messages.isEmpty ||
+                (messages.length == 1 && messages.first.id == 'greeting'));
+
+        if (isWelcomeLanding) {
+          return _buildWelcomeLanding(
+            provider,
+            isDark,
+            greetingMessage: messages.isNotEmpty ? messages.first : null,
+          );
+        }
 
         return ListView.builder(
           controller: _scrollController,
@@ -802,9 +1144,13 @@ class _LexiChatPageState extends State<LexiChatPage>
               padding: const EdgeInsets.only(bottom: 12),
               child: LexiDialogueBubble(
                 message: message,
+                isPlayingAudio: provider.isPlayingMessage(message.id),
+                ttsEnabled: provider.ttsEnabled,
                 onPlayAudio: message.hasAudio
-                    ? () => provider.replayAudio(message)
+                    ? () => provider.togglePlayAudio(message)
                     : null,
+                onStopAudio: provider.stopAudio,
+                onToggleMute: provider.toggleTts,
                 onShowCorrections:
                     (message.hasCorrections ||
                         message.nativeHint != null ||
@@ -828,6 +1174,152 @@ class _LexiChatPageState extends State<LexiChatPage>
           },
         );
       },
+    );
+  }
+
+  Widget _buildWelcomeLanding(
+    LexiChatProvider provider,
+    bool isDark, {
+    LexiMessage? greetingMessage,
+  }) {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final u = context.universe;
+    final starters = _quickReplies;
+    final starterIcons = <IconData>[
+      Icons.chat_bubble_outline_rounded,
+      Icons.record_voice_over_rounded,
+      Icons.auto_fix_high_rounded,
+    ];
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 780),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LexiIllustratedBanner(
+                scene: LexiIllustrationSceneType.lexiAi,
+                badgeLabel: isVi ? 'Bạn đồng hành Lexi AI' : 'Lexi AI Companion',
+                badgeIcon: Icons.auto_awesome_rounded,
+                title: isVi
+                    ? 'Luyện giao tiếp tiếng Anh tự nhiên cùng Lexi'
+                    : 'Practice natural English with Lexi',
+                description: isVi
+                    ? 'Trò chuyện bằng giọng nói hoặc văn bản, nhận sửa lỗi ngữ pháp tức thì và gợi ý diễn đạt tự nhiên theo trình độ của bạn.'
+                    : 'Chat by voice or text, get instant grammar feedback, and learn natural phrasing tailored to your CEFR level.',
+                metricLabel: 'CEFR ${provider.learnerLevel}',
+                metricIcon: Icons.verified_rounded,
+                trailing: OtterMascotWidget(
+                  expression: OtterExpression.happy,
+                  santaCostume: u.isChristmasWinter,
+                  size: 46,
+                ),
+                metrics: [
+                  if (provider.sessions.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: u.surfaceAlt,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: u.borderSubtle),
+                      ),
+                      child: Text(
+                        isVi
+                            ? '${provider.sessions.length} phiên trò chuyện'
+                            : '${provider.sessions.length} saved chats',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: u.textSecondary,
+                        ),
+                      ),
+                    ),
+                ],
+                cues: const [
+                  LexiIllustrationCue(
+                    label: 'Grammar Fix',
+                    icon: Icons.spellcheck_rounded,
+                    tone: LexiCueTone.teal,
+                    alignment: Alignment.topLeft,
+                  ),
+                  LexiIllustrationCue(
+                    label: 'Voice + TTS',
+                    icon: Icons.graphic_eq_rounded,
+                    tone: LexiCueTone.violet,
+                    alignment: Alignment.bottomRight,
+                  ),
+                ],
+              ),
+              if (greetingMessage != null) ...[
+                const SizedBox(height: 14),
+                LexiDialogueBubble(
+                  message: greetingMessage,
+                  isPlayingAudio: provider.isPlayingMessage(greetingMessage.id),
+                  ttsEnabled: provider.ttsEnabled,
+                  onPlayAudio: greetingMessage.hasAudio
+                      ? () => provider.togglePlayAudio(greetingMessage)
+                      : null,
+                  onStopAudio: provider.stopAudio,
+                  onToggleMute: provider.toggleTts,
+                ),
+              ],
+              const SizedBox(height: 16),
+              Text(
+                isVi ? 'Gợi ý bắt đầu nhanh' : 'Prompt starters',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: u.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final isWide = constraints.maxWidth >= 620;
+                  if (isWide) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var i = 0; i < starters.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 10),
+                          Expanded(
+                            child: _LexiPromptStarterTile(
+                              prompt: starters[i],
+                              icon: starterIcons[i % starterIcons.length],
+                              tokens: u,
+                              isDark: isDark,
+                              onTap: () => _sendQuickReply(starters[i]),
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < starters.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 8),
+                        _LexiPromptStarterTile(
+                          prompt: starters[i],
+                          icon: starterIcons[i % starterIcons.length],
+                          tokens: u,
+                          isDark: isDark,
+                          onTap: () => _sendQuickReply(starters[i]),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1139,6 +1631,74 @@ class _LexiChatPageState extends State<LexiChatPage>
         }
       },
       child: button,
+    );
+  }
+}
+
+class _LexiPromptStarterTile extends StatelessWidget {
+  const _LexiPromptStarterTile({
+    required this.prompt,
+    required this.icon,
+    required this.tokens,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final String prompt;
+  final IconData icon;
+  final UniverseTokens tokens;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: tokens.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.borderSubtle),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: tokens.violetContainer,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 18, color: tokens.violetText),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  prompt,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.textPrimary,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 13,
+                color: tokens.textMuted,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

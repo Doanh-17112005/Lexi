@@ -1,0 +1,40 @@
+﻿@startuml
+skinparam dpi 180
+left to right direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+
+actor "Learner" as Learner
+actor "Cloud LLM Providers" as CloudLLM <<External>>
+actor "Ollama Server [Khóa]" as Ollama <<External>>
+
+rectangle "Nhóm 4: Trợ lý AI Lexi và Luyện nói" {
+  usecase "UC20: Chat trợ lý AI Lexi Smart Auto" as UC20
+  usecase "UC21: Luyện hội thoại theo Chủ đề và Câu chuyện" as UC21
+  usecase "UC22: Quản lý lịch sử và phiên trò chuyện AI" as UC22
+  usecase "UC23: Luyện nói và nghe phản hồi một chiều (STT/TTS)" as UC23
+  usecase "UC24: Đàm thoại giọng nói song công thời gian thực\n[Đang bị khóa - VOICE_DUPLEX_ENABLED=False]" as UC24
+  usecase "UC25: Suy luận Ollama cục bộ và TRACE-CAG ngoài\n[Đang bị khóa mặc định]" as UC25
+  usecase "UC12: Ghi nhận lỗi sai vào Sổ lỗi sai" as UC12
+}
+
+Learner -- UC20
+Learner -- UC21
+Learner -- UC22
+Learner -- UC23
+Learner -- UC24
+Learner -- UC25
+
+UC20 .> UC22 : <<include>>
+UC21 .> UC22 : <<include>>
+UC20 .> UC12 : <<extend>>\n(phân tích sửa lỗi)
+UC23 .> UC20 : <<extend>>\n(chế độ nhập liệu giọng nói)
+UC24 .> UC23 : <<extend>>
+
+UC20 -- CloudLLM
+UC21 -- CloudLLM
+UC25 -- Ollama
+@enduml
+

@@ -12,6 +12,7 @@ import {
   getUserDetail,
   getRoleLabel,
   getRoleColor,
+  normalizeRoleTier,
   type UserFilters,
   type UserListItem as ApiUserListItem,
 } from '../lib/userManagementApi';
@@ -315,12 +316,17 @@ export default function UserManagementPage() {
                       </div>
                     </td>
                     <td style={{ padding: '16px' }}>
-                      <span className="badge" style={{ 
-                        background: user.role_level === 2 ? 'rgba(239, 68, 68, 0.1)' : user.role_level === 1 ? 'rgba(255, 77, 0, 0.1)' : 'var(--panel-soft)',
-                        color: user.role_level === 2 ? '#dc2626' : user.role_level === 1 ? 'var(--accent)' : 'var(--muted)'
-                      }}>
-                        {getRoleLabel(user.role_level)}
-                      </span>
+                      {(() => {
+                        const roleTier = normalizeRoleTier(user.role_level, user.role_slug);
+                        return (
+                          <span className="badge" style={{ 
+                            background: roleTier === 2 ? 'rgba(239, 68, 68, 0.1)' : roleTier === 1 ? 'rgba(255, 77, 0, 0.1)' : 'var(--panel-soft)',
+                            color: roleTier === 2 ? '#dc2626' : roleTier === 1 ? 'var(--accent)' : 'var(--muted)'
+                          }}>
+                            {getRoleLabel(user.role_level, user.role_slug)}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td style={{ padding: '16px' }}>
                       <div className="stack" style={{ gap: 6 }}>
@@ -384,7 +390,7 @@ export default function UserManagementPage() {
                             </svg>
                           )}
                         </button>
-                        {role === 'super_admin' && user.id !== currentAdmin?.id && user.role_level < 2 && (
+                        {role === 'super_admin' && user.id !== currentAdmin?.id && normalizeRoleTier(user.role_level, user.role_slug) < 2 && (
                           <button
                             onClick={() => handlePermanentDelete(user.id, user.email)}
                             disabled={deleteMutation.isPending}

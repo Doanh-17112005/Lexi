@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/illustrated/lexi_illustrated_widgets.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/auth/data/services/guest_session_service.dart';
 import 'package:lexilingo_app/features/auth/presentation/pages/guest_trial_shell_page.dart';
+import 'package:lexilingo_app/features/auth/presentation/pages/welcome_page.dart';
 import 'package:lexilingo_app/features/mistakes/data/mistake_notebook_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -162,5 +166,41 @@ void main() {
       await tester.pumpAndSettle();
       expect(signInTriggered, isTrue);
     });
+
+    testWidgets(
+      'WelcomePage replaces legacy parrot banner-start.png with OtterMascotWidget & LexiIllustratedBanner cleanly across Light/Dark & Christmas Winter',
+      (tester) async {
+        for (final size in const [Size(390, 844), Size(1440, 900)]) {
+          tester.view.devicePixelRatio = 1.0;
+          tester.view.physicalSize = size;
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.view.resetPhysicalSize);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.darkThemeFor(SeasonalThemeMode.christmasWinter),
+              home: WelcomePage(
+                onGetStarted: () {},
+                onSkip: () {},
+                onTryAsGuest: () {},
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.byType(OtterMascotWidget), findsOneWidget);
+          expect(find.byType(LexiIllustratedBanner), findsOneWidget);
+
+          final images = tester.widgetList<Image>(find.byType(Image));
+          for (final img in images) {
+            final provider = img.image;
+            if (provider is AssetImage) {
+              expect(provider.assetName, isNot(contains('banner-start')));
+            }
+          }
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 }

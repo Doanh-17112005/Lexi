@@ -194,7 +194,9 @@ async def proxy_image(url: str = Query(..., description="The image URL to proxy"
     # (see app/core/safe_http.py) — a plain follow_redirects=True here would
     # let a redirect chain reach a private address after the URL itself
     # passed inspection.
-    async with httpx.AsyncClient(timeout=5.0) as client:
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(12.0, connect=5.0),
+    ) as client:
         try:
             resp = await _stream_public_url(
                 client,

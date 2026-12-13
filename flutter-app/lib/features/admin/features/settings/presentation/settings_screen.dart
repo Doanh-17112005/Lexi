@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../shared/widgets/admin_shell.dart';
 import '../../auth/presentation/auth_provider.dart';
@@ -13,9 +14,99 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  static const _kSystemAlertsKey = 'admin_settings_system_alerts';
+  static const _kUserReportsKey = 'admin_settings_user_reports';
+  static const _kEmailDigestKey = 'admin_settings_email_digest';
+  static const _kTimezoneKey = 'admin_settings_timezone';
+  static const _kLanguageKey = 'admin_settings_language';
+
+  static const _timezoneOptions = [
+    'GMT +07:00 (ICT)',
+    'GMT +00:00 (UTC)',
+    'GMT -05:00 (EST)',
+  ];
+  static const _languageOptions = ['Tiếng Việt', 'English (US)'];
+
   bool _systemAlerts = true;
   bool _userReports = true;
   bool _emailDigest = false;
+  String _timezone = 'GMT +07:00 (ICT)';
+  String _language = 'Tiếng Việt';
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPreferences();
+  }
+
+  Future<void> _loadPreferences() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      final savedTz = prefs.getString(_kTimezoneKey);
+      final savedLang = prefs.getString(_kLanguageKey);
+      setState(() {
+        _systemAlerts = prefs.getBool(_kSystemAlertsKey) ?? true;
+        _userReports = prefs.getBool(_kUserReportsKey) ?? true;
+        _emailDigest = prefs.getBool(_kEmailDigestKey) ?? false;
+        if (savedTz != null && _timezoneOptions.contains(savedTz)) {
+          _timezone = savedTz;
+        }
+        if (savedLang != null && _languageOptions.contains(savedLang)) {
+          _language = savedLang;
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _savePreferences({bool showFeedback = true}) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kSystemAlertsKey, _systemAlerts);
+      await prefs.setBool(_kUserReportsKey, _userReports);
+      await prefs.setBool(_kEmailDigestKey, _emailDigest);
+      await prefs.setString(_kTimezoneKey, _timezone);
+      await prefs.setString(_kLanguageKey, _language);
+      if (showFeedback && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Đã lưu cài đặt quản trị trên thiết bị'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _confirmLogout(AuthProvider auth) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign out of Admin?'),
+        content: const Text(
+          'Your current admin session will end and you will need to sign in again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Sign Out'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await auth.logout();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -45,12 +136,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
               ],
             ),
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.notifications_outlined, color: AppColors.onSurface),
-                onPressed: () {},
-              ),
-            ],
           ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
@@ -139,15 +224,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const SizedBox(height: 12),
                       _FormField(label: 'EMAIL ADDRESS', value: user?.email ?? ''),
                       const SizedBox(height: 12),
-                      _DropdownField(label: 'TIMEZONE', value: 'GMT -05:00 (EST)'),
+                      _DropdownField(
+                        label: 'TIMEZONE',
+                        value: _timezone,
+                        options: _timezoneOptions,
+                        onChanged: (val) => setState(() => _timezone = val),
+                      ),
                       const SizedBox(height: 12),
-                      _DropdownField(label: 'LANGUAGE', value: 'English (US)'),
+                      _DropdownField(
+                        label: 'LANGUAGE',
+                        value: _language,
+                        options: _languageOptions,
+                        onChanged: (val) => setState(() => _language = val),
+                      ),
                       const SizedBox(height: 20),
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton(
-                          onPressed: () {},
-                          child: Text('SAVE CHANGES',
+                          onPressed: _saving ? null : () => _savePreferences(),
+                          child: Text(_saving ? 'SAVING...' : 'SAVE CHANGES',
                               style: GoogleFonts.spaceGrotesk(
                                   fontWeight: FontWeight.w700, letterSpacing: 0.05)),
                         ),
@@ -185,21 +280,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         title: 'System Alerts',
                         subtitle: 'Critical infrastructure updates',
                         value: _systemAlerts,
-                        onChanged: (v) => setState(() => _systemAlerts = v),
+                        onChanged: (v) {
+                          setState(() => _systemAlerts = v);
+                          _savePreferences(showFeedback: false);
+                        },
                       ),
                       const Divider(height: 20),
                       _ToggleRow(
                         title: 'User Reports',
                         subtitle: 'New curriculum feedback',
                         value: _userReports,
-                        onChanged: (v) => setState(() => _userReports = v),
+                        onChanged: (v) {
+                          setState(() => _userReports = v);
+                          _savePreferences(showFeedback: false);
+                        },
                       ),
                       const Divider(height: 20),
                       _ToggleRow(
                         title: 'Email Digest',
                         subtitle: 'Weekly performance analytics',
                         value: _emailDigest,
-                        onChanged: (v) => setState(() => _emailDigest = v),
+                        onChanged: (v) {
+                          setState(() => _emailDigest = v);
+                          _savePreferences(showFeedback: false);
+                        },
                       ),
                     ],
                   ),
@@ -230,35 +334,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ],
                       ),
                       const SizedBox(height: 16),
-                      _SecurityRow(
-                        label: 'Change Password',
-                        subtitle: 'Last updated 32 days ago',
-                        icon: Icons.password_outlined,
-                      ),
-                      const Divider(height: 16),
-                      _SecurityRow(
-                        label: 'Two-Factor Auth',
-                        subtitle: 'Authenticator app enabled',
-                        icon: Icons.security_outlined,
-                      ),
-                      const Divider(height: 16),
-                      Text('ACTIVE SESSIONS',
+                      Text('ACTIVE SESSION',
                           style: GoogleFonts.spaceGrotesk(
                               fontSize: 9,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.08,
                               color: AppColors.onSurfaceMuted)),
                       const SizedBox(height: 10),
-                      _SessionRow(
-                        device: 'MacBook Pro - San Francisco, USA',
-                        subtitle: 'Current Session',
-                        isCurrent: true,
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.verified_user_outlined,
+                            size: 18,
+                            color: AppColors.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  user?.email.isNotEmpty == true
+                                      ? user!.email
+                                      : 'Signed-in Admin',
+                                  style: GoogleFonts.spaceGrotesk(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.onSurface),
+                                ),
+                                Text(
+                                  isSuperAdmin
+                                      ? 'Super Admin • Authenticated via JWT / OTP / Google OAuth'
+                                      : 'Admin • Authenticated via JWT / OTP / Google OAuth',
+                                  style: GoogleFonts.spaceGrotesk(
+                                      fontSize: 11,
+                                      color: AppColors.onSurfaceMuted),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 8),
-                      _SessionRow(
-                        device: 'iPhone 15 - San Francisco, USA',
-                        subtitle: 'Active 2 hours ago',
-                        isCurrent: false,
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => _confirmLogout(auth),
+                          icon: const Icon(Icons.logout_rounded, size: 18),
+                          label: Text('SIGN OUT',
+                              style: GoogleFonts.spaceGrotesk(
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.05)),
+                        ),
                       ),
                     ],
                   ),
@@ -342,6 +469,7 @@ class _FormFieldState extends State<_FormField> {
         const SizedBox(height: 4),
         TextField(
           controller: _ctrl,
+          readOnly: true,
           style: GoogleFonts.spaceGrotesk(fontSize: 14),
           decoration: const InputDecoration(isDense: true),
         ),
@@ -353,7 +481,14 @@ class _FormFieldState extends State<_FormField> {
 class _DropdownField extends StatelessWidget {
   final String label;
   final String value;
-  const _DropdownField({required this.label, required this.value});
+  final List<String> options;
+  final ValueChanged<String> onChanged;
+  const _DropdownField({
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -369,8 +504,13 @@ class _DropdownField extends StatelessWidget {
         const SizedBox(height: 4),
         DropdownButtonFormField<String>(
           initialValue: value,
-          items: [DropdownMenuItem(value: value, child: Text(value))],
-          onChanged: (_) {},
+          items: [
+            for (final opt in options)
+              DropdownMenuItem(value: opt, child: Text(opt)),
+          ],
+          onChanged: (next) {
+            if (next != null) onChanged(next);
+          },
           style: GoogleFonts.spaceGrotesk(fontSize: 14, color: AppColors.onSurface),
           decoration: const InputDecoration(isDense: true),
         ),
@@ -418,84 +558,6 @@ class _ToggleRow extends StatelessWidget {
     );
   }
 }
-
-class _SecurityRow extends StatelessWidget {
-  final String label;
-  final String subtitle;
-  final IconData icon;
-
-  const _SecurityRow({required this.label, required this.subtitle, required this.icon});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, size: 20, color: AppColors.onSurfaceVariant),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label,
-                  style: GoogleFonts.spaceGrotesk(
-                      fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.onSurface)),
-              Text(subtitle,
-                  style: GoogleFonts.spaceGrotesk(
-                      fontSize: 11, color: AppColors.onSurfaceMuted)),
-            ],
-          ),
-        ),
-        const Icon(Icons.chevron_right, color: AppColors.onSurfaceMuted),
-      ],
-    );
-  }
-}
-
-class _SessionRow extends StatelessWidget {
-  final String device;
-  final String subtitle;
-  final bool isCurrent;
-
-  const _SessionRow({
-    required this.device,
-    required this.subtitle,
-    required this.isCurrent,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(
-          isCurrent ? Icons.laptop_mac_outlined : Icons.smartphone_outlined,
-          size: 18,
-          color: AppColors.onSurfaceVariant,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(device,
-                  style: GoogleFonts.spaceGrotesk(
-                      fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.onSurface)),
-              Text(subtitle,
-                  style: GoogleFonts.spaceGrotesk(fontSize: 11, color: AppColors.onSurfaceMuted)),
-            ],
-          ),
-        ),
-        if (!isCurrent)
-          GestureDetector(
-            onTap: () {},
-            child: Text('LOG OUT',
-                style: GoogleFonts.spaceGrotesk(
-                    fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.error)),
-          ),
-      ],
-    );
-  }
-}
-
 
 // ─────────────────────────────────────────────
 // Switch to User Zone card + bottom sheet

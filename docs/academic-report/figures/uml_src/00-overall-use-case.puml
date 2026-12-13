@@ -1,0 +1,71 @@
+﻿@startuml
+left to right direction
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam nodesep 10
+skinparam ranksep 42
+
+actor "Guest" as Guest
+actor "Learner" as Learner
+actor "Admin" as Admin
+actor "Super Admin" as SuperAdmin
+actor "System Scheduler" as Scheduler
+
+Guest <|-- Learner
+Admin <|-- SuperAdmin
+
+rectangle "Hệ thống LexiLingo (53 Use Case / 10 Nhóm)" {
+  usecase "Nhóm 1: Khám phá công khai\nvà Xác thực (UC01–UC06)" as G1
+  usecase "Nhóm 2: Học tập cốt lõi, CEFR\nvà Writing Diff (UC07–UC13, UC52)" as G2
+  usecase "Nhóm 3: Từ vựng FSRS\nvà 6 Mini-game (UC14–UC19)" as G3
+  usecase "Nhóm 4: Trợ lý AI Lexi\nvà Luyện nói (UC20–UC25)" as G4
+  usecase "Nhóm 5: Tài nguyên\nĐa phương tiện (UC26–UC29)" as G5
+  usecase "Nhóm 6: Gamification, Cộng đồng\nvà Báo cáo tuần (UC30–UC35, UC53)" as G6
+  usecase "Nhóm 7: Hồ sơ cá nhân,\nThông báo, Cài đặt (UC36–UC38)" as G7
+  usecase "Nhóm 8: Quản trị vận hành\nvà Học liệu (UC39–UC45)" as G8
+  usecase "Nhóm 9: Quản trị cấp cao\nSuper Admin (UC46–UC48)" as G9
+  usecase "Nhóm 10: Tác vụ hệ thống\ntự động (UC49–UC51)" as G10
+}
+
+actor "Google / Facebook\n/ Firebase" as ExtAuth <<External>>
+actor "SMTP Email Gateway" as SMTP <<External>>
+actor "Cloud LLM Providers\n(Gemini, Groq, HF)" as LLM <<External>>
+actor "External Media & Dict APIs\n(YouTube, News, Podcast, Books)" as MediaExt <<External>>
+actor "RevenueCat Billing" as RevCat <<External>>
+actor "Ollama Local LLM\n[Đang bị khóa]" as Ollama <<External>>
+
+Guest -- G1
+Guest -- G5
+
+Learner -- G2
+Learner -- G3
+Learner -- G4
+Learner -- G6
+Learner -- G7
+
+Admin -- G1
+Admin -- G8
+SuperAdmin -- G9
+Scheduler -- G10
+
+G1 -- ExtAuth
+G1 -- SMTP
+G2 -- LLM
+G3 -- MediaExt
+G4 -- LLM
+G4 -- Ollama
+G5 -- MediaExt
+G5 -- LLM
+G6 -- LLM
+G6 -- RevCat
+G7 -- ExtAuth
+G8 -- LLM
+G8 -- ExtAuth
+G10 -- ExtAuth
+G10 -- SMTP
+@enduml

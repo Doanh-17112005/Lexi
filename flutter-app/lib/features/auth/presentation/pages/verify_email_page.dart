@@ -2,7 +2,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/theme/universe_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import '../providers/auth_provider.dart';
 
 class VerifyEmailPage extends StatefulWidget {
@@ -45,7 +46,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
     final theme = Theme.of(context);
     final provider = context.watch<AuthProvider>();
     final hasToken = widget.token?.isNotEmpty ?? false;
-    final isDark = theme.brightness == Brightness.dark;
+    final u = context.universe;
 
     final message = _isVerifying
         ? 'auth.emailVerificationInProgress'.tr()
@@ -54,9 +55,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
         : provider.errorMessage ?? 'auth.emailVerificationInvalid'.tr();
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.accentMintDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.scaffoldBackground,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -66,6 +65,16 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  OtterMascotWidget(
+                    expression: _isVerifying
+                        ? OtterExpression.thinking
+                        : _isVerified
+                        ? OtterExpression.celebrating
+                        : OtterExpression.encouraging,
+                    santaCostume: u.isChristmasWinter,
+                    size: 72,
+                  ),
+                  const SizedBox(height: 16),
                   if (_isVerifying)
                     const CircularProgressIndicator()
                   else
@@ -73,14 +82,16 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
                       _isVerified
                           ? Icons.verified_outlined
                           : Icons.error_outline,
-                      size: 72,
-                      color: _isVerified ? AppColors.accentMint : Colors.red,
+                      size: 56,
+                      color: _isVerified ? u.teal : u.christmasRed,
                     ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
                   Text(
                     message,
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.titleLarge,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: u.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 24),
                   if (!_isVerifying && !_isVerified && hasToken)

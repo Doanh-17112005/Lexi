@@ -1,0 +1,13 @@
+export 'christmas_animation_engine.dart';
+export 'christmas_background_scaffold.dart';
+export 'christmas_feature_card.dart';
+export 'christmas_game_theme.dart';
+export 'christmas_garland_trim.dart';
+export 'christmas_roadmap_theme.dart';
+export 'festive_achievement_badge.dart';
+export 'otter_mascot_widget.dart';
+export 'seasonal_theme_switcher.dart';
+export 'snowflake_background.dart';
+export 'winter_empty_state.dart';
+export 'winter_hero_card.dart';
+export 'winter_progress_ring.dart';

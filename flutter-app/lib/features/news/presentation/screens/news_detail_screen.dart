@@ -51,6 +51,18 @@ class _NewsDetailScreenState extends State<NewsDetailScreen> {
     _loadFullContentIfNeeded();
   }
 
+  void _revealQuizIfShortContent() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      if (_scrollController.position.maxScrollExtent <= 0 && !_showQuizButton) {
+        setState(() {
+          _readingProgress = 1.0;
+          _showQuizButton = true;
+        });
+      }
+    });
+  }
+
   /// Auto-fetch full article content if the current content looks truncated.
   void _loadFullContentIfNeeded() {
     final content = widget.article.content;
@@ -77,8 +89,12 @@ class _NewsDetailScreenState extends State<NewsDetailScreen> {
           }
         } catch (_) {
           if (mounted) setState(() => _isLoadingFullContent = false);
+        } finally {
+          _revealQuizIfShortContent();
         }
       });
+    } else {
+      _revealQuizIfShortContent();
     }
   }
 
@@ -122,9 +138,11 @@ class _NewsDetailScreenState extends State<NewsDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
     final cefrColor = _cefrColor(widget.article.cefrLevel);
 
     return Scaffold(
+      backgroundColor: u.isChristmasWinter ? Colors.transparent : null,
       body: Stack(
         children: [
           CustomScrollView(
@@ -134,9 +152,11 @@ class _NewsDetailScreenState extends State<NewsDetailScreen> {
               SliverAppBar(
                 expandedHeight: 240,
                 pinned: true,
-                backgroundColor: isDark
-                    ? AppColors.backgroundDark
-                    : Colors.white,
+                backgroundColor: u.isChristmasWinter
+                    ? u.headerGlassSurface
+                    : (isDark
+                        ? AppColors.backgroundDark
+                        : Colors.white),
                 leading: AppBackButton(
                   onPressed: () => Navigator.pop(context),
                   color: Colors.white,

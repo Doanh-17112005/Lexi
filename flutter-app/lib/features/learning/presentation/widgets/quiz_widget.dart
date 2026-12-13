@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../domain/entities/lesson_entity.dart';
+import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
+import 'package:lexilingo_app/features/games/presentation/widgets/game_answer_explanation.dart';
 import 'package:lexilingo_app/features/voice/presentation/widgets/speak_button.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/utils/vietnamese_explanation_helper.dart';
 import 'package:lexilingo_app/core/widgets/quick_save_selection_area.dart';
 
 /// Quiz Widget for Multiple Choice and True/False exercises
@@ -11,6 +14,9 @@ class QuizWidget extends StatefulWidget {
   final bool isAnswered;
   final String? userAnswer;
   final bool? isCorrect;
+  final GameExplanation? explanationDetail;
+  final bool isFlaggedForReview;
+  final VoidCallback? onToggleReviewFlag;
 
   const QuizWidget({
     super.key,
@@ -19,6 +25,9 @@ class QuizWidget extends StatefulWidget {
     this.isAnswered = false,
     this.userAnswer,
     this.isCorrect,
+    this.explanationDetail,
+    this.isFlaggedForReview = false,
+    this.onToggleReviewFlag,
   });
 
   @override
@@ -238,66 +247,59 @@ class _QuizWidgetState extends State<QuizWidget>
             );
           }),
 
-          // Explanation (shown after answering)
-          if (widget.isAnswered && widget.exercise.explanation != null) ...[
+          // Explanation & Correct Answer (always shown after answering)
+          if (widget.isAnswered) ...[
             const SizedBox(height: 24),
-            FadeTransition(
-              opacity: _animation,
-              child: Card(
-                color: widget.isCorrect!
-                    ? Colors.green.withValues(alpha: 0.1)
-                    : AppColors.orange.withValues(alpha: 0.1),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(
-                    color: widget.isCorrect!
-                        ? AppColors.greenSuccessBright
-                        : AppColors.orange,
-                    width: 1,
+            Builder(
+              builder: (context) {
+                final isCorrect = widget.isCorrect ?? false;
+                final completeSentence =
+                    VietnameseExplanationHelper.buildCompleteSentence(
+                  widget.exercise.question,
+                  widget.exercise.correctAnswer,
+                );
+                final explanationText =
+                    VietnameseExplanationHelper.formatVietnameseExplanation(
+                  correctAnswer: widget.exercise.correctAnswer,
+                  rawExplanation: widget.exercise.explanation,
+                  completeSentence: completeSentence,
+                );
+
+                final structuredExplanation =
+                    widget.explanationDetail ??
+                    buildStructuredExerciseExplanation(
+                      question: widget.exercise.question,
+                      correctAnswer: widget.exercise.correctAnswer,
+                      userAnswer: widget.userAnswer ?? _selectedAnswer ?? '',
+                      isCorrect: isCorrect,
+                      rawExplanation: widget.exercise.explanation ?? '',
+                      options: widget.exercise.options ?? const <String>[],
+                      cefrLevel:
+                          widget.exercise.metadata?['cefr_level']?.toString() ??
+                          'B1',
+                    );
+
+                return FadeTransition(
+                  opacity: _animation,
+                  child: QuickSaveSelectionArea(
+                    sourceType: 'course_lesson',
+                    sourceReference: widget.exercise.id,
+                    contextSentence: explanationText,
+                    child: GameAnswerExplanationCard(
+                      isCorrect: isCorrect,
+                      selectedAnswer:
+                          widget.userAnswer ?? _selectedAnswer ?? '',
+                      correctAnswer: widget.exercise.correctAnswer,
+                      explanation: structuredExplanation,
+                      fallbackRule: explanationText,
+                      fallbackExample: completeSentence ?? '',
+                      questionPrompt: widget.exercise.question,
+                      isFlaggedForReview: widget.isFlaggedForReview,
+                      onToggleReviewFlag: widget.onToggleReviewFlag,
+                    ),
                   ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            widget.isCorrect!
-                                ? Icons.check_circle
-                                : Icons.info_outline,
-                            color: widget.isCorrect!
-                                ? AppColors.greenSuccessBright
-                                : AppColors.orange,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            widget.isCorrect! ? 'Correct!' : 'Not quite',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: widget.isCorrect!
-                                  ? AppColors.greenSuccessBright
-                                  : AppColors.orange,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      QuickSaveSelectionArea(
-                        sourceType: 'course_lesson',
-                        sourceReference: widget.exercise.id,
-                        contextSentence: widget.exercise.explanation!,
-                        child: Text(
-                          widget.exercise.explanation!,
-                          style: const TextStyle(fontSize: 14, height: 1.5),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+                );
+              },
             ),
           ],
         ],
@@ -308,11 +310,11 @@ class _QuizWidgetState extends State<QuizWidget>
   String _getQuestionTypeLabel() {
     switch (widget.exercise.type) {
       case ExerciseType.multipleChoice:
-        return 'MULTIPLE CHOICE';
+        return 'TRẮC NGHIỆM';
       case ExerciseType.trueFalse:
-        return 'TRUE OR FALSE';
+        return 'ĐÚNG / SAI';
       default:
-        return 'QUESTION';
+        return 'CÂU HỎI';
     }
   }
 }

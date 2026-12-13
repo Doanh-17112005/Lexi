@@ -50,9 +50,39 @@ class VocabularyItemEntity {
   List<String> get examples {
     final examplesList = translation?['examples'];
     if (examplesList is List) {
-      return examplesList.cast<String>();
+      return examplesList
+          .map((e) => e is Map ? (e['en']?.toString() ?? '') : e.toString())
+          .where((s) => s.isNotEmpty)
+          .toList();
     }
     return [];
+  }
+
+  List<String> _translationStringList(String key) {
+    final raw = translation?[key];
+    if (raw is List) {
+      return raw.map((e) => e.toString()).where((s) => s.isNotEmpty).toList();
+    }
+    return const [];
+  }
+
+  /// Multiple word senses (`[{pos, en, vi}]`)
+  List<Map<String, String>> get senses {
+    final raw = translation?['senses'];
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => m.map((k, v) => MapEntry(k.toString(), v.toString())))
+        .toList();
+  }
+
+  List<String> get collocations => _translationStringList('collocations');
+  List<String> get synonyms => _translationStringList('synonyms');
+  List<String> get antonyms => _translationStringList('antonyms');
+  List<String> get commonMistakes => _translationStringList('common_mistakes');
+  String? get memoryTip {
+    final tip = translation?['memory_tip']?.toString();
+    return (tip == null || tip.trim().isEmpty) ? null : tip;
   }
 
   @override

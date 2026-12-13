@@ -1,0 +1,33 @@
+@startuml
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+
+actor "Admin / Super Admin" as Admin
+participant "React Admin Console\n(:5173)" as UI
+participant "Backend FastAPI\n(:8000)" as BE
+participant "PostgreSQL\n/ Audit Log" as DB
+participant "Cloud LLM\n(Gemini)" as LLM
+
+== 1. Sinh học liệu AI Studio và Kiểm duyệt Content Bank QA (UC41–UC42) ==
+Admin -> UI : Nhập chủ đề, cấp CEFR A1–C2 và ngữ liệu tại Content Lab
+UI -> BE : POST /api/v1/admin/ai-content/generate-lesson
+BE -> LLM : Yêu cầu sinh học liệu JSON chuẩn hóa CEFR
+LLM --> BE : Nội dung bài học và bài tập đa kỹ năng
+BE -> DB : Lưu vào content_bank_items (NEEDS_REVIEW / DRAFT)
+Admin -> UI : Mở hàng đợi QA, kiểm tra trùng lặp và bấm Approve
+UI -> BE : POST /admin/content-bank/items/{id}/review
+BE -> DB : Chuyển trạng thái VERIFIED / PUBLISHED và ghi ContentBankAuditLog
+
+== 2. Phân quyền RBAC, AI Proxy và Giám sát hệ thống (UC44, UC46–UC48) ==
+Admin -> UI : Mở trang Super Admin (/super/admins, /super/ai-chat, /super/db)
+UI -> BE : GET /rbac/roles, /admin-ai-proxy/config, /admin/system-info
+BE -> BE : Kiểm tra require_super_admin (role_level == 2)
+Admin -> UI : Gán quyền Admin hoặc cập nhật AI Proxy / Reset Quota
+UI -> BE : POST /rbac/users/assign-role hoặc PUT /admin-ai-proxy/config
+BE -> DB : Cập nhật vai trò/cấu hình và ghi nhật ký rbac_audit_logs
+BE --> UI : Trả trạng thái thành công HTTP 200
+@enduml

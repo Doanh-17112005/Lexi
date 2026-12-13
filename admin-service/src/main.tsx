@@ -23,7 +23,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <App />
-        {import.meta.env.PROD && <Analytics />}
+        {import.meta.env.PROD &&
+          import.meta.env.VITE_ENABLE_VERCEL_ANALYTICS === "true" && <Analytics />}
       </BrowserRouter>
     </QueryClientProvider>
   </React.StrictMode>

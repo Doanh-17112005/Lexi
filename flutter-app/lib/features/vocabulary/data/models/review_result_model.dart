@@ -1,3 +1,4 @@
+import 'package:lexilingo_app/features/vocabulary/data/models/user_vocabulary_model.dart';
 import 'package:lexilingo_app/features/vocabulary/domain/entities/review_session_entity.dart';
 
 /// Review Result Model (Data Layer)
@@ -12,6 +13,7 @@ class ReviewResultModel extends ReviewResultEntity {
     required super.newRepetitions,
     required super.nextReviewDate,
     required super.reviewedAt,
+    super.newStatus,
   });
 
   /// Create from JSON (API response)
@@ -26,6 +28,8 @@ class ReviewResultModel extends ReviewResultEntity {
     final reviewedAtRaw =
         (json['reviewed_at'] as String?) ??
         (userVocabulary['last_reviewed_at'] as String?);
+    final statusRaw =
+        (userVocabulary['status'] as String?) ?? (json['status'] as String?);
 
     return ReviewResultModel(
       userVocabularyId:
@@ -54,6 +58,8 @@ class ReviewResultModel extends ReviewResultEntity {
       reviewedAt: reviewedAtRaw != null
           ? DateTime.parse(reviewedAtRaw)
           : DateTime.now(),
+      newStatus:
+          statusRaw != null ? UserVocabularyModel.parseStatus(statusRaw) : null,
     );
   }
 
@@ -102,6 +108,7 @@ class ReviewResultModel extends ReviewResultEntity {
       newRepetitions: newRepetitions,
       nextReviewDate: nextReviewDate,
       reviewedAt: reviewedAt,
+      newStatus: newStatus,
     );
   }
 }

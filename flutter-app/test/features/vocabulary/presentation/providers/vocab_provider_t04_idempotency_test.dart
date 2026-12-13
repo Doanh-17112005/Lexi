@@ -1,5 +1,6 @@
 import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lexilingo_app/core/error/failures.dart';
 import 'package:lexilingo_app/features/vocabulary/domain/entities/review_session_entity.dart';
 import 'package:lexilingo_app/features/vocabulary/domain/entities/user_vocabulary_entity.dart';
@@ -74,9 +75,11 @@ class _RetryFakeVocabularyRepository extends Fake
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late _RetryFakeVocabularyRepository repo;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     final now = DateTime.utc(2026, 11, 18);
     repo = _RetryFakeVocabularyRepository(
       dueItems: [

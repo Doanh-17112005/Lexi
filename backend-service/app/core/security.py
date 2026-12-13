@@ -253,7 +253,11 @@ async def verify_google_token(id_token: str, audience: str | None = None) -> Opt
         )
         
         logger.info(f"Google token verified successfully for email={idinfo.get('email')}")
-        
+
+        if not idinfo.get("sub"):
+            logger.warning("Google token missing required 'sub' claim")
+            return None
+
         return {
             "email": idinfo.get("email"),
             "name": idinfo.get("name"),

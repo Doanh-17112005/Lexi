@@ -236,20 +236,23 @@ class BookProvider extends ChangeNotifier {
     _error = null;
     notifyListeners();
 
-    // Load saved progress and bookmarks in parallel
-    final results = await Future.wait([
-      _repository.getProgress(book.id),
-      _repository.getBookmarks(book.id),
-      _repository.getDownloadedPath(book.id),
-    ]);
+    // Load saved progress and bookmarks in parallel (never fail navigation)
+    try {
+      final results = await Future.wait([
+        _repository.getProgress(book.id).catchError((_) => null),
+        _repository.getBookmarks(book.id).catchError((_) => <Bookmark>[]),
+        _repository.getDownloadedPath(book.id).catchError((_) => null),
+      ]);
 
-    _currentProgress = results[0] as UserBook?;
-    _bookmarks = (results[1] as List<Bookmark>?) ?? [];
-    _downloadedPath = results[2] as String?;
+      _currentProgress = results[0] as UserBook?;
+      _bookmarks = (results[1] as List<Bookmark>?) ?? [];
+      _downloadedPath = results[2] as String?;
 
-    // Restore page from saved progress
-    if (_currentProgress != null) {
-      _currentPage = _currentProgress!.currentPage;
+      if (_currentProgress != null) {
+        _currentPage = _currentProgress!.currentPage;
+      }
+    } catch (e) {
+      debugPrint('BookProvider.openBook: $e');
     }
     notifyListeners();
   }
@@ -358,23 +361,39 @@ class BookProvider extends ChangeNotifier {
     var offset = 0;
     while (offset < text.length) {
       var end = (offset + charsPerPage).clamp(0, text.length);
-      // Snap to a paragraph boundary (double newline) within ±200 chars of
-      // the target end, but never before the current page start.
       if (end < text.length) {
+        // 1. Prefer a paragraph boundary (\n\n) within ±200 chars.
         final searchFrom = (end - 200).clamp(offset + 1, text.length).toInt();
         final nextNewline = text.indexOf('\n\n', searchFrom);
         if (nextNewline != -1 && nextNewline <= end + 200) {
           end = nextNewline + 2;
+        } else {
+          // 2. Otherwise snap backward to whitespace so a word is NEVER split across pages.
+          final minEnd = (offset + (charsPerPage ~/ 2)).clamp(offset + 1, end);
+          var cursor = end;
+          while (cursor > minEnd &&
+              !RegExp(r'\s').hasMatch(text[cursor - 1])) {
+            cursor--;
+          }
+          if (cursor > minEnd) {
+            end = cursor;
+          }
         }
       }
       // Guard: ensure we always advance at least one character
       if (end <= offset) {
         end = (offset + charsPerPage).clamp(offset + 1, text.length);
       }
-      pages.add(text.substring(offset, end).trim());
+      final chunk = text.substring(offset, end).trim();
+      if (chunk.isNotEmpty) {
+        pages.add(chunk);
+      }
       offset = end;
+      while (offset < text.length && RegExp(r'\s').hasMatch(text[offset])) {
+        offset++;
+      }
     }
-    return pages;
+    return pages.isEmpty ? [''] : pages;
   }
 
   /// Navigate to an absolute [page] and save progress.

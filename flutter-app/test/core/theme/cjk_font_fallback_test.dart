@@ -4,15 +4,15 @@ import 'package:lexilingo_app/core/theme/app_theme.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('app themes use the bundled CJK fallback', () {
+  test('app themes use the bundled CJK and phonetic IPA fallbacks', () {
     for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
       expect(
         theme.textTheme.bodyMedium?.fontFamilyFallback,
-        contains('NotoSansCJK'),
+        containsAll(['NotoSansCJK', 'Noto Sans']),
       );
       expect(
         theme.textTheme.titleMedium?.fontFamilyFallback,
-        contains('NotoSansCJK'),
+        containsAll(['NotoSansCJK', 'Noto Sans']),
       );
     }
   });

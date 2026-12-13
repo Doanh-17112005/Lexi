@@ -11,6 +11,14 @@ class VocabWord {
   final String? partOfSpeech; // noun, verb, adjective…
   final String? difficultyLevel; // CEFR A1-C2
   final List<String>? tags; // Topic tags, e.g. ["business", "travel"]
+  final String? vietnameseTranslation;
+  final List<Map<String, String>>? senses;
+  final List<Map<String, String>>? bilingualExamples;
+  final List<String>? collocations;
+  final List<String>? synonyms;
+  final List<String>? antonyms;
+  final List<String>? commonMistakes;
+  final String? memoryTip;
 
   VocabWord({
     this.id,
@@ -25,5 +33,13 @@ class VocabWord {
     this.partOfSpeech,
     this.difficultyLevel,
     this.tags,
+    this.vietnameseTranslation,
+    this.senses,
+    this.bilingualExamples,
+    this.collocations,
+    this.synonyms,
+    this.antonyms,
+    this.commonMistakes,
+    this.memoryTip,
   });
 }

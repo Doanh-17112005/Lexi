@@ -26,6 +26,29 @@ def _bytes_to_mb(b: float) -> float:
     return round(b / (1024 * 1024), 2)
 
 
+def _build_ai_health_url(ai_url: str) -> str:
+    """Resolve the root `/health` URL from `AI_SERVICE_URL` (which may include `/api/v1`)."""
+    from urllib.parse import urlsplit
+
+    raw = (ai_url or "").strip().rstrip("/")
+    if not raw:
+        return "http://ai-service:8001/health"
+    parsed = urlsplit(raw)
+    base_path = parsed.path.rstrip("/")
+    if base_path.endswith("/api/v1"):
+        base_path = base_path[: -len("/api/v1")]
+    elif base_path.endswith("/api"):
+        base_path = base_path[: -len("/api")]
+    if parsed.scheme and parsed.netloc:
+        prefix = f"{parsed.scheme}://{parsed.netloc}{base_path}".rstrip("/")
+        return f"{prefix}/health"
+    if raw.endswith("/api/v1"):
+        raw = raw[: -len("/api/v1")]
+    elif raw.endswith("/api"):
+        raw = raw[: -len("/api")]
+    return f"{raw.rstrip('/')}/health"
+
+
 @router.get("/system")
 async def get_system_metrics(
     _: User = Depends(get_current_admin),
@@ -121,9 +144,10 @@ async def get_services_health(
 
     # AI Service — fire-and-forget with short timeout
     ai_url = getattr(settings, "AI_SERVICE_URL", "http://ai-service:8001")
+    health_url = _build_ai_health_url(ai_url)
     try:
         async with httpx.AsyncClient(timeout=3.0) as client:
-            resp = await client.get(f"{ai_url}/health")
+            resp = await client.get(health_url)
             result["ai_service"] = "healthy" if resp.status_code < 400 else "unhealthy"
     except Exception:
         result["ai_service"] = "unreachable"

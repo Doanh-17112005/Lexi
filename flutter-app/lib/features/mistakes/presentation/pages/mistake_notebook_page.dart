@@ -1,6 +1,8 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/illustrated/lexi_illustrated_widgets.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/mistakes/data/mistake_notebook_repository.dart';
 import 'package:lexilingo_app/features/mistakes/domain/mistake_notebook_entry.dart';
 
@@ -107,11 +109,12 @@ class _MistakeNotebookPageState extends State<MistakeNotebookPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight),
       appBar: AppBar(
         title: Text('mistakeNotebook.title'.tr()),
         actions: [
@@ -126,46 +129,54 @@ class _MistakeNotebookPageState extends State<MistakeNotebookPage> {
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _loadEntries,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                children: [
-                  _NotebookHeader(
-                    total: _entries.length,
-                    unreviewed: _unreviewedCount,
-                    reviewed: _reviewedCount,
-                  ),
-                  if (_unreviewedCount > 0) ...[
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: _startReviewSession,
-                        icon: const Icon(Icons.replay_rounded),
-                        label: Text(
-                          'Practice Mistakes ($_unreviewedCount)',
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 920),
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    children: [
+                      _NotebookHeader(
+                        total: _entries.length,
+                        unreviewed: _unreviewedCount,
+                        reviewed: _reviewedCount,
+                      ),
+                      if (_unreviewedCount > 0) ...[
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed: _startReviewSession,
+                            icon: const Icon(Icons.replay_rounded),
+                            label: Text(
+                              'mistakeNotebook.practiceCount'.tr(
+                                namedArgs: {'count': '$_unreviewedCount'},
+                              ),
+                            ),
+                          ),
                         ),
+                      ],
+                      const SizedBox(height: 14),
+                      _FilterRow(
+                        selected: _filter,
+                        onChanged: (filter) => setState(() => _filter = filter),
                       ),
-                    ),
-                  ],
-                  const SizedBox(height: 14),
-                  _FilterRow(
-                    selected: _filter,
-                    onChanged: (filter) => setState(() => _filter = filter),
-                  ),
-                  const SizedBox(height: 14),
-                  if (_filteredEntries.isEmpty)
-                    _NotebookEmptyState(hasAnyEntry: _entries.isNotEmpty)
-                  else
-                    for (final entry in _filteredEntries) ...[
-                      _MistakeCard(
-                        entry: entry,
-                        onMarkReviewed: () => _markReviewed(entry.id),
-                        onDelete: () => _deleteEntry(entry),
-                      ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
+                      if (_filteredEntries.isEmpty)
+                        _NotebookEmptyState(hasAnyEntry: _entries.isNotEmpty)
+                      else
+                        for (final entry in _filteredEntries) ...[
+                          _MistakeCard(
+                            entry: entry,
+                            onMarkReviewed: () => _markReviewed(entry.id),
+                            onDelete: () => _deleteEntry(entry),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                     ],
-                ],
+                  ),
+                ),
               ),
             ),
     );
@@ -185,86 +196,59 @@ class _NotebookHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = AppColorRoles.primary(isDark);
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final u = context.universe;
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDarkMuted : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDarkSoft : AppColors.slate200,
+    return LexiIllustratedBanner(
+      scene: unreviewed > 0
+          ? LexiIllustrationSceneType.writingPractice
+          : LexiIllustrationSceneType.dailyPlanReview,
+      compact: true,
+      badgeLabel: isVi ? 'Ôn tập lỗi sai' : 'Mistake Recovery',
+      badgeIcon: Icons.rule_folder_rounded,
+      title: 'mistakeNotebook.heroTitle'.tr(),
+      description: 'mistakeNotebook.heroSubtitle'.tr(),
+      trailing: u.isChristmasWinter
+          ? OtterMascotWidget(
+              expression: unreviewed > 0
+                  ? OtterExpression.encouraging
+                  : OtterExpression.celebrating,
+              santaCostume: true,
+              size: 44,
+            )
+          : null,
+      cues: [
+        LexiIllustrationCue(
+          label: isVi ? '$unreviewed cần ôn' : '$unreviewed due',
+          icon: Icons.edit_note_rounded,
+          tone: unreviewed > 0 ? LexiCueTone.coral : LexiCueTone.teal,
+          alignment: Alignment.topLeft,
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: isDark ? 0.2 : 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(Icons.rule_folder_rounded, color: accent),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'mistakeNotebook.heroTitle'.tr(),
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'mistakeNotebook.heroSubtitle'.tr(),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColorRoles.textSecondary(isDark),
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _HeaderMetric(
-                  value: '$total',
-                  label: 'mistakeNotebook.total'.tr(),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _HeaderMetric(
-                  value: '$unreviewed',
-                  label: 'mistakeNotebook.toReview'.tr(),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _HeaderMetric(
-                  value: '$reviewed',
-                  label: 'mistakeNotebook.reviewed'.tr(),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+        LexiIllustrationCue(
+          label: isVi ? '$reviewed đã nhớ' : '$reviewed mastered',
+          icon: Icons.verified_rounded,
+          tone: LexiCueTone.teal,
+          alignment: Alignment.bottomRight,
+        ),
+      ],
+      metrics: [
+        _HeaderMetric(
+          value: '$total',
+          label: 'mistakeNotebook.total'.tr(),
+        ),
+        _HeaderMetric(
+          value: '$unreviewed',
+          label: 'mistakeNotebook.toReview'.tr(),
+        ),
+        _HeaderMetric(
+          value: '$reviewed',
+          label: 'mistakeNotebook.reviewed'.tr(),
+        ),
+      ],
     );
   }
 }
+
 class _HeaderMetric extends StatelessWidget {
   const _HeaderMetric({required this.value, required this.label});
 
@@ -273,32 +257,35 @@ class _HeaderMetric extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDarkInput : AppColors.grey50,
+        color: u.surfaceAlt,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: u.borderSubtle),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w900,
+              color: u.textPrimary,
+            ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(width: 6),
           Text(
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: AppColorRoles.textSecondary(isDark),
+              color: u.textSecondary,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],
@@ -375,36 +362,65 @@ class _NotebookEmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
 
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDarkMuted : Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        color: u.surface,
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: isDark ? AppColors.borderDarkSoft : AppColors.slate200,
+          color: u.isChristmasWinter
+              ? u.frostBorder
+              : (isDark ? AppColors.borderDarkSoft : u.borderSubtle),
         ),
       ),
-      child: Column(
+      child: u.isChristmasWinter
+          ? WinterEmptyState(
+              title: hasAnyEntry
+                  ? 'mistakeNotebook.emptyFilterTitle'.tr()
+                  : 'mistakeNotebook.emptyTitle'.tr(),
+              description: hasAnyEntry
+                  ? 'mistakeNotebook.emptyFilterSubtitle'.tr()
+                  : 'mistakeNotebook.emptySubtitle'.tr(),
+              mascotExpression: hasAnyEntry
+                  ? OtterExpression.happy
+                  : OtterExpression.celebrating,
+              santaCostume: true,
+            )
+          : Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            hasAnyEntry
-                ? Icons.check_circle_rounded
-                : Icons.auto_stories_rounded,
-            size: 42,
-            color: hasAnyEntry
-                ? AppColors.greenSuccessBright
-                : AppColorRoles.primary(isDark),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: LexiLearningIllustration(
+              scene: LexiIllustrationSceneType.emptyOrbit,
+              height: 144,
+              cues: [
+                LexiIllustrationCue(
+                  label: hasAnyEntry
+                      ? (isVi ? 'Đã hoàn tất' : 'All Clear')
+                      : (isVi ? 'Sẵn sàng' : 'Observatory'),
+                  icon: hasAnyEntry
+                      ? Icons.check_circle_rounded
+                      : Icons.auto_awesome_rounded,
+                  tone: LexiCueTone.teal,
+                  alignment: Alignment.topRight,
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
             hasAnyEntry
                 ? 'mistakeNotebook.emptyFilterTitle'.tr()
                 : 'mistakeNotebook.emptyTitle'.tr(),
             textAlign: TextAlign.center,
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w900,
+              color: u.textPrimary,
+            ),
           ),
           const SizedBox(height: 6),
           Text(

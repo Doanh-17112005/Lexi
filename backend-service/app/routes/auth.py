@@ -462,6 +462,7 @@ async def google_login(
                 "email_verified": firebase_claims.get("email_verified", False),
                 "name": firebase_claims.get("name"),
                 "picture": firebase_claims.get("picture"),
+                "firebase_uid": firebase_claims.get("uid") or firebase_claims.get("sub"),
             }
 
     if not google_info:
@@ -478,74 +479,44 @@ async def google_login(
             detail="Email not provided by Google"
         )
 
+    from app.core.firebase_auth import (
+        AccountLinkConflictError,
+        AdminAllowlistRequiredError,
+        resolve_or_create_oauth_user,
+    )
+
     allowlisted_admin_role = settings.get_admin_role_for_email(email)
     email_verified = bool(google_info.get("email_verified", False))
-    
-    # Check if user exists
-    result = await db.execute(
-        select(User).where(User.email == email)
-    )
-    user = result.scalar_one_or_none()
-    
-    if not user:
-        if request.source == "admin" and not allowlisted_admin_role:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Email is not allowlisted for admin access."
-            )
+    external_uid = google_info.get("firebase_uid") or google_info.get("google_id")
 
-        username = await _ensure_unique_username(db, email.split("@")[0])
-        role_slug = allowlisted_admin_role or "user"
-        role_id = await _get_role_id(db, role_slug)
-        
-        user = User(
+    try:
+        user = await resolve_or_create_oauth_user(
+            db,
+            auth_provider="google",
+            external_uid=external_uid,
             email=email,
-            username=username,
-            hashed_password=await get_password_hash_async(uuid.uuid4().hex),
-            display_name=google_info.get("name", username),
+            email_verified=email_verified,
+            display_name=google_info.get("name"),
             avatar_url=google_info.get("picture"),
-            provider=["google"],  # OAuth-created accounts never have local auth by default
-            is_verified=email_verified,
-            role_id=role_id,
-            is_onboarding_completed=False,
+            allowlisted_role=allowlisted_admin_role,
+            require_allowlist_on_create=(request.source == "admin"),
+            apply_allowlist_role=(request.source == "admin"),
         )
-        db.add(user)
-        await db.flush()
-        if role_slug == "user":
-            await StarterRewardService.grant_new_user_reward(db, user.id)
-        await db.commit()
-        await db.refresh(user)
-    elif not user.has_google_auth:
-        # "google" is NOT yet in this user's providers list
-        is_admin_link = request.source == "admin" and allowlisted_admin_role
-        # Google has verified this email, and it matches an existing local account —
-        # let Google vouch for the email instead of leaving the user locked out
-        # behind an unclicked verification link.
-        can_verify_local_account = user.has_local_auth and email_verified
-
-        if not is_admin_link and not can_verify_local_account:
-            if not user.has_local_auth:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Email already registered with a different login method."
-                )
-            # Local account exists but Google hasn't verified this email either —
-            # an unverified claim can't be trusted to unlock it.
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Email already registered. Please login with your existing method."
-            )
-
-        # Admin-allowlisted link, or Google vouching for a local account's email →
-        # link google to this account.
-        user.add_provider("google")
-        user.is_verified = email_verified or user.is_verified
-        user.avatar_url = google_info.get("picture") or user.avatar_url
-
-    if request.source == "admin" and allowlisted_admin_role:
-        target_role_id = await _get_role_id(db, allowlisted_admin_role)
-        if target_role_id and user.role_id != target_role_id:
-            user.role_id = target_role_id
+    except AdminAllowlistRequiredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+    except AccountLinkConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
     
     # For admin source, verify user has admin or super_admin role
     if request.source == "admin":
@@ -589,6 +560,71 @@ async def google_login(
     )
 
 
+@router.post("/link-google", response_model=UserResponse)
+async def link_google_account(
+    request: GoogleLoginRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Explicitly link a verified Google/Firebase UID to the signed-in account."""
+    from app.core.config import settings
+    from app.core.firebase_auth import (
+        AccountLinkConflictError,
+        link_oauth_identity_to_user,
+        verify_firebase_token,
+    )
+    from app.core.security import verify_google_token
+
+    audience = (
+        settings.GOOGLE_ADMIN_CLIENT_ID
+        if request.source == "admin"
+        else settings.GOOGLE_CLIENT_ID
+    )
+    google_info = await verify_google_token(request.id_token, audience=audience)
+    if not google_info:
+        firebase_claims = await anyio.to_thread.run_sync(
+            verify_firebase_token, request.id_token
+        )
+        provider = (firebase_claims or {}).get("firebase", {}).get("sign_in_provider")
+        if firebase_claims and provider == "google.com":
+            google_info = {
+                "email": firebase_claims.get("email"),
+                "email_verified": firebase_claims.get("email_verified", False),
+                "picture": firebase_claims.get("picture"),
+                "firebase_uid": firebase_claims.get("uid") or firebase_claims.get("sub"),
+            }
+
+    if not google_info:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Google ID token",
+        )
+
+    external_uid = google_info.get("firebase_uid") or google_info.get("google_id")
+    try:
+        updated_user = await link_oauth_identity_to_user(
+            db,
+            current_user=current_user,
+            auth_provider="google",
+            external_uid=external_uid,
+            email=google_info.get("email"),
+            email_verified=bool(google_info.get("email_verified", False)),
+            avatar_url=google_info.get("picture"),
+        )
+    except AccountLinkConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    return _build_user_response(updated_user)
+
+
 @router.post("/facebook", response_model=LoginResponse)
 async def facebook_login(
     request: FacebookLoginRequest,
@@ -601,7 +637,11 @@ async def facebook_login(
     - Uses same account linking / admin rules logic as Google
     - Returns JWT tokens
     """
-    from app.core.firebase_auth import verify_firebase_token, get_or_create_user_from_claims
+    from app.core.firebase_auth import (
+        AccountLinkConflictError,
+        get_or_create_user_from_claims,
+        verify_firebase_token,
+    )
     from app.core.config import settings
 
     logger.info(f"Facebook (Firebase) login attempt: source={request.source}")
@@ -632,6 +672,11 @@ async def facebook_login(
 
     try:
         user = await get_or_create_user_from_claims(db, claims)
+    except AccountLinkConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

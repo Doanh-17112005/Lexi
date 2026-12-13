@@ -5,6 +5,7 @@ import '../../../../core/di/service_locator.dart';
 import '../../../../core/services/podcast_audio_handler.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/lottie_loading_widget.dart';
+import '../../../../core/widgets/seasonal/seasonal_widgets.dart';
 import '../../../games/data/repositories/games_repository.dart';
 import '../../data/repositories/podcast_repository.dart';
 import '../../domain/entities/podcast_entities.dart';
@@ -78,10 +79,26 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen> {
       Future.delayed(const Duration(milliseconds: 500), () {
         _tryInitHandler(attempt: attempt + 1);
       });
+    } else {
+      setState(() {
+        _handlerInitializing = false;
+        _isPreparingAudio = false;
+        _audioError = 'podcast.audioUnavailable'.tr();
+      });
     }
   }
 
   Future<void> _setupPlayer() async {
+    if (_handler == null) {
+      if (mounted) {
+        setState(() {
+          _audioError = null;
+          _handlerInitializing = true;
+        });
+      }
+      _tryInitHandler();
+      return;
+    }
     if (!_streamsBound) {
       _streamsBound = true;
       _subs.add(
@@ -225,14 +242,16 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
     final cefrColor = _cefrColor(widget.episode.cefrLevel ?? 'B1');
 
-    // Handler not yet available
-    if (_handler == null) {
+    // Handler not yet available (keep showing spinner while waiting)
+    if (_handler == null && _audioError == null) {
       return Scaffold(
-        backgroundColor: isDark
-            ? AppColors.backgroundDark
-            : AppColors.backgroundLight,
+        backgroundColor: isWinter
+            ? Colors.transparent
+            : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight),
         appBar: AppBar(
           leading: IconButton(
             icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 28),
@@ -251,20 +270,35 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen> {
     }
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
+      backgroundColor: isWinter
+          ? Colors.transparent
+          : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight),
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 28),
           onPressed: () => Navigator.pop(context),
           tooltip: 'notifications.tooltipBack'.tr(),
         ),
-        title: Text(
-          widget.episode.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 15),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isWinter) ...[
+              const OtterMascotWidget(
+                expression: OtterExpression.listening,
+                santaCostume: true,
+                size: 26,
+              ),
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: Text(
+                widget.episode.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 15),
+              ),
+            ),
+          ],
         ),
         centerTitle: true,
         backgroundColor: Colors.transparent,
@@ -362,7 +396,7 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen> {
                   ],
                 ),
               )
-            else
+            else if (_handler != null)
               AudioPlayerControls(
                 onPlay: _handler!.play,
                 onPause: _handler!.pause,

@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
+import 'package:lexilingo_app/features/games/presentation/widgets/game_answer_explanation.dart';
 import 'package:lexilingo_app/features/learning/domain/entities/lesson_entity.dart';
 import 'package:lexilingo_app/features/voice/presentation/widgets/speak_button.dart';
 import 'lesson_speaking_recorder.dart';
@@ -237,48 +239,34 @@ class _OptionCard extends StatelessWidget {
 /// Explanation panel shown after answering
 class _ExplanationCard extends StatelessWidget {
   final String explanation;
+  final String? correctAnswer;
   final bool isCorrect;
 
-  const _ExplanationCard({required this.explanation, required this.isCorrect});
+  const _ExplanationCard({
+    required this.explanation,
+    this.correctAnswer,
+    required this.isCorrect,
+  });
 
   @override
-  Widget build(BuildContext context) => AnimatedContainer(
-    duration: const Duration(milliseconds: 300),
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: isCorrect
-          ? _kCorrect.withValues(alpha: 0.08)
-          : _kError.withValues(alpha: 0.08),
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(
-        color: isCorrect
-            ? _kCorrect.withValues(alpha: 0.4)
-            : _kError.withValues(alpha: 0.4),
-      ),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(
-          isCorrect ? Icons.check_circle : Icons.info_outline,
-          color: isCorrect ? _kCorrect : _kError,
-          size: 20,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            explanation,
-            style: TextStyle(
-              fontSize: 14,
-              color: isCorrect ? _kCorrect : _kError,
-              fontWeight: FontWeight.w500,
-              height: 1.5,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final answerText = (correctAnswer ?? '').trim();
+    final structured = buildStructuredExerciseExplanation(
+      question: '',
+      correctAnswer: answerText,
+      isCorrect: isCorrect,
+      rawExplanation: explanation,
+    );
+
+    return GameAnswerExplanationCard(
+      isCorrect: isCorrect,
+      selectedAnswer: '',
+      correctAnswer: answerText,
+      explanation: structured,
+      fallbackRule: explanation,
+      fallbackExample: structured.completeSentence,
+    );
+  }
 }
 
 /// Circular blue button that plays TTS audio
@@ -286,7 +274,12 @@ class _CircleAudioBtn extends StatelessWidget {
   final String text;
   final String? audioUrl;
   final double size;
-  const _CircleAudioBtn({required this.text, this.audioUrl, this.size = 56});
+  const _CircleAudioBtn({
+    super.key,
+    required this.text,
+    this.audioUrl,
+    this.size = 56,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -313,6 +306,49 @@ String _extractQuotedWord(String text) {
   final d = RegExp('"([^"]+)"').firstMatch(text);
   if (d != null) return d.group(1)!;
   return '';
+}
+
+/// Resolves the spoken English text for listening, dictation, and speaking exercises.
+///
+/// Pre-submission lesson payloads intentionally omit `correct_answer`, so audio
+/// triggers prefer explicit `metadata['audio_text']` or quoted transcripts/phrases
+/// in `question` before falling back to `correctAnswer` or sanitized `question`.
+String resolveExerciseAudioText(Exercise exercise) {
+  final explicit = exercise.metadata?['audio_text'];
+  if (explicit is String && explicit.trim().isNotEmpty) {
+    return explicit.trim();
+  }
+
+  final question = exercise.question;
+  final doubleQuoted = RegExp(r'"([^"]{2,})"')
+      .allMatches(question)
+      .map((m) => (m.group(1) ?? '').trim())
+      .where((s) => s.isNotEmpty && !s.contains('{blank}'))
+      .toList();
+  if (doubleQuoted.isNotEmpty) {
+    doubleQuoted.sort((a, b) => b.length.compareTo(a.length));
+    return doubleQuoted.first;
+  }
+
+  final singleQuoted = RegExp(r"(?:^|[\s:(])'([^']{2,})'(?:$|[\s.,!?;:])")
+      .allMatches(question)
+      .map((m) => (m.group(1) ?? '').trim())
+      .where((s) => s.isNotEmpty && !s.contains('{blank}'))
+      .toList();
+  if (singleQuoted.isNotEmpty) {
+    singleQuoted.sort((a, b) => b.length.compareTo(a.length));
+    return singleQuoted.first;
+  }
+
+  if (exercise.correctAnswer.trim().isNotEmpty) {
+    return exercise.correctAnswer.trim();
+  }
+
+  return question
+      .replaceAll('{blank}', '')
+      .replaceAll(RegExp(r'_{2,}'), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
 }
 
 String formatFillBlankPrompt(String question, String correctAnswer) {
@@ -395,10 +431,11 @@ class TrueOrFalseWidget extends StatelessWidget {
               ),
             );
           }),
-          if (isAnswered && exercise.explanation != null) ...[
+          if (isAnswered) ...[
             const SizedBox(height: 16),
             _ExplanationCard(
-              explanation: exercise.explanation!,
+              explanation: exercise.explanation ?? '',
+              correctAnswer: exercise.correctAnswer,
               isCorrect: isCorrect ?? false,
             ),
           ],
@@ -515,10 +552,11 @@ class MultipleChoiceWidget extends StatelessWidget {
               ),
             );
           }),
-          if (isAnswered && exercise.explanation != null) ...[
+          if (isAnswered) ...[
             const SizedBox(height: 16),
             _ExplanationCard(
-              explanation: exercise.explanation!,
+              explanation: exercise.explanation ?? '',
+              correctAnswer: exercise.correctAnswer,
               isCorrect: isCorrect ?? false,
             ),
           ],
@@ -1078,10 +1116,11 @@ class TranslationChoiceWidget extends StatelessWidget {
               ),
             );
           }),
-          if (isAnswered && exercise.explanation != null) ...[
+          if (isAnswered) ...[
             const SizedBox(height: 16),
             _ExplanationCard(
-              explanation: exercise.explanation!,
+              explanation: exercise.explanation ?? '',
+              correctAnswer: exercise.correctAnswer,
               isCorrect: isCorrect ?? false,
             ),
           ],
@@ -1487,10 +1526,11 @@ class CollocationChoiceWidget extends StatelessWidget {
               ),
             ),
           ],
-          if (isAnswered && exercise.explanation != null) ...[
+          if (isAnswered) ...[
             const SizedBox(height: 16),
             _ExplanationCard(
-              explanation: exercise.explanation!,
+              explanation: exercise.explanation ?? '',
+              correctAnswer: exercise.correctAnswer,
               isCorrect: isCorrect ?? false,
             ),
           ],
@@ -1532,11 +1572,16 @@ class _DictationWidgetState extends State<DictationWidget> {
     super.dispose();
   }
 
-  int get _wordCount => widget.exercise.correctAnswer.trim().split(' ').length;
+  int get _wordCount {
+    final trimmed = widget.exercise.correctAnswer.trim();
+    if (trimmed.isEmpty) return 0;
+    return trimmed.split(RegExp(r'\s+')).length;
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = _ExercisePalette.of(context);
+    final spokenText = resolveExerciseAudioText(widget.exercise);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
       child: Column(
@@ -1561,7 +1606,8 @@ class _DictationWidgetState extends State<DictationWidget> {
           // Audio button
           Center(
             child: _CircleAudioBtn(
-              text: widget.exercise.correctAnswer,
+              key: ValueKey('dictation_audio_${widget.exercise.id}'),
+              text: spokenText,
               audioUrl: widget.exercise.audioUrl,
               size: 60,
             ),
@@ -1591,31 +1637,33 @@ class _DictationWidgetState extends State<DictationWidget> {
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  'lesson.exercise.dictationWordCount'.tr(
-                    namedArgs: {'count': '$_wordCount'},
+          if (_wordCount > 0) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
                   ),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: colors.textSecondary,
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'lesson.exercise.dictationWordCount'.tr(
+                      namedArgs: {'count': '$_wordCount'},
+                    ),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: colors.textSecondary,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
           if (!widget.isAnswered) ...[
             const SizedBox(height: 16),
             ElevatedButton(
@@ -1786,10 +1834,11 @@ class GrammarCorrectionWidget extends StatelessWidget {
               isAnswered: isAnswered,
             ),
           ],
-          if (isAnswered && exercise.explanation != null) ...[
+          if (isAnswered) ...[
             const SizedBox(height: 16),
             _ExplanationCard(
-              explanation: exercise.explanation!,
+              explanation: exercise.explanation ?? '',
+              correctAnswer: exercise.correctAnswer,
               isCorrect: isCorrect ?? false,
             ),
           ],
@@ -1956,10 +2005,11 @@ class ImageBasedChoiceWidget extends StatelessWidget {
               );
             }).toList(),
           ),
-          if (isAnswered && exercise.explanation != null) ...[
+          if (isAnswered) ...[
             const SizedBox(height: 16),
             _ExplanationCard(
-              explanation: exercise.explanation!,
+              explanation: exercise.explanation ?? '',
+              correctAnswer: exercise.correctAnswer,
               isCorrect: isCorrect ?? false,
             ),
           ],
@@ -1992,6 +2042,8 @@ class ListeningChoiceWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = _ExercisePalette.of(context);
     final options = exercise.options ?? [];
+    final audioText = resolveExerciseAudioText(exercise);
+    final isVi = Localizations.maybeLocaleOf(context)?.languageCode == 'vi';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
@@ -2013,33 +2065,88 @@ class ListeningChoiceWidget extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          // Tap-to-listen card
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: colors.border, width: 1.5),
-            ),
-            child: Column(
-              children: [
-                _CircleAudioBtn(
-                  text: exercise.correctAnswer,
-                  audioUrl: exercise.audioUrl,
-                  size: 56,
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'lesson.exercise.tapToListen'.tr(),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: colors.textSecondary,
-                    letterSpacing: 1.5,
+          // Entire tap-to-listen card is interactive
+          SpeakIconButton(
+            key: ValueKey('listening_audio_${exercise.id}'),
+            text: audioText,
+            audioUrl: exercise.audioUrl,
+            builder: (
+              context, {
+              required isLoading,
+              required isPlaying,
+              required onTap,
+            }) {
+              final statusLabel = isLoading
+                  ? (isVi ? 'Đang tải âm thanh...' : 'Loading audio...')
+                  : isPlaying
+                  ? (isVi
+                        ? 'Đang phát — Nhấn để dừng'
+                        : 'Playing — Tap to stop')
+                  : 'lesson.exercise.tapToListen'.tr();
+              return Material(
+                color: colors.card,
+                borderRadius: BorderRadius.circular(20),
+                child: InkWell(
+                  key: const Key('listening_audio_card'),
+                  onTap: onTap,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 28,
+                      horizontal: 16,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isPlaying ? colors.primary : colors.border,
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                            color: colors.primary,
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: isLoading
+                              ? const SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Icon(
+                                  isPlaying
+                                      ? Icons.stop_rounded
+                                      : Icons.volume_up_rounded,
+                                  size: 26,
+                                  color: Colors.white,
+                                ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          statusLabel,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: isPlaying
+                                ? colors.primary
+                                : colors.textSecondary,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ],
-            ),
+              );
+            },
           ),
           const SizedBox(height: 20),
           ...List.generate(options.length, (i) {
@@ -2058,10 +2165,11 @@ class ListeningChoiceWidget extends StatelessWidget {
               ),
             );
           }),
-          if (isAnswered && exercise.explanation != null) ...[
+          if (isAnswered) ...[
             const SizedBox(height: 16),
             _ExplanationCard(
-              explanation: exercise.explanation!,
+              explanation: exercise.explanation ?? '',
+              correctAnswer: exercise.correctAnswer,
               isCorrect: isCorrect ?? false,
             ),
           ],
@@ -2611,7 +2719,8 @@ class _PronunciationPracticeWidgetState
             child: Row(
               children: [
                 _CircleAudioBtn(
-                  text: widget.exercise.question,
+                  key: ValueKey('pronunciation_audio_${widget.exercise.id}'),
+                  text: resolveExerciseAudioText(widget.exercise),
                   audioUrl: widget.exercise.audioUrl,
                   size: 44,
                 ),
@@ -2649,9 +2758,9 @@ class _PronunciationPracticeWidgetState
           const Spacer(),
           Center(
             child: LessonSpeakingRecorder(
-              targetText: widget.exercise.correctAnswer.isNotEmpty
+              targetText: widget.exercise.correctAnswer.trim().isNotEmpty
                   ? widget.exercise.correctAnswer
-                  : widget.exercise.question,
+                  : resolveExerciseAudioText(widget.exercise),
               isAnswered: widget.isAnswered,
               onApproved: widget.onAnswer,
               onAttempt: widget.onInputChanged,
@@ -2776,10 +2885,11 @@ class ReadingComprehensionWidget extends StatelessWidget {
               ),
             );
           }),
-          if (isAnswered && exercise.explanation != null) ...[
+          if (isAnswered) ...[
             const SizedBox(height: 16),
             _ExplanationCard(
-              explanation: exercise.explanation!,
+              explanation: exercise.explanation ?? '',
+              correctAnswer: exercise.correctAnswer,
               isCorrect: isCorrect ?? false,
             ),
           ],
@@ -3018,7 +3128,8 @@ class _SpeakingRepeatWidgetState extends State<SpeakingRepeatWidget> {
             child: Column(
               children: [
                 _CircleAudioBtn(
-                  text: widget.exercise.question,
+                  key: ValueKey('speaking_audio_${widget.exercise.id}'),
+                  text: resolveExerciseAudioText(widget.exercise),
                   audioUrl: widget.exercise.audioUrl,
                   size: 40,
                 ),
@@ -3052,9 +3163,9 @@ class _SpeakingRepeatWidgetState extends State<SpeakingRepeatWidget> {
           const Spacer(),
           Center(
             child: LessonSpeakingRecorder(
-              targetText: widget.exercise.correctAnswer.isNotEmpty
+              targetText: widget.exercise.correctAnswer.trim().isNotEmpty
                   ? widget.exercise.correctAnswer
-                  : widget.exercise.question,
+                  : resolveExerciseAudioText(widget.exercise),
               isAnswered: widget.isAnswered,
               onApproved: widget.onAnswer,
               onAttempt: widget.onInputChanged,

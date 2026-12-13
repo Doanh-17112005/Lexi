@@ -20,15 +20,25 @@ class RoadmapHeaderWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final u = context.universe;
     final primaryAccent = AppColorRoles.primary(isDark);
 
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [
-            theme.primaryColor,
-            theme.primaryColor.withValues(alpha: 0.8),
-          ],
+          colors: u.isChristmasWinter
+              ? [
+                  u.midnightBlue,
+                  Color.lerp(
+                    u.midnightBlue,
+                    u.pineGreen,
+                    0.42,
+                  )!.withValues(alpha: 0.92),
+                ]
+              : [
+                  theme.primaryColor,
+                  theme.primaryColor.withValues(alpha: 0.8),
+                ],
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
         ),
@@ -44,16 +54,16 @@ class RoadmapHeaderWidget extends StatelessWidget {
                 children: [
                   AppBackButton(
                     icon: Icons.arrow_back,
-                    color: Theme.of(context).colorScheme.surface,
+                    color: Colors.white,
                     onPressed: onBack,
                   ),
                   Expanded(
                     child: Text(
                       roadmap.courseTitle,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.surface,
+                        color: Colors.white,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -131,9 +141,9 @@ class RoadmapHeaderWidget extends StatelessWidget {
                     child: LinearProgressIndicator(
                       value: roadmap.completionPercentage / 100,
                       minHeight: 8,
-                      backgroundColor: AppColors.surfaceLight,
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        Colors.white,
+                      backgroundColor: Colors.white.withValues(alpha: 0.24),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        u.isChristmasWinter ? u.warmGold : Colors.white,
                       ),
                     ),
                   ),

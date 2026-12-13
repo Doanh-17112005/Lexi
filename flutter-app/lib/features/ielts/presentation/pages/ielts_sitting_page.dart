@@ -9,6 +9,7 @@ import 'package:record/record.dart';
 
 import '../../../../core/network/api_config.dart';
 import '../../../../core/di/service_locator.dart';
+import '../../../../core/theme/universe_theme.dart';
 import '../../../voice/data/datasources/voice_remote_datasource.dart';
 import '../../domain/entities/ielts_entities.dart';
 import '../providers/ielts_provider.dart';
@@ -75,6 +76,7 @@ class _SittingViewState extends State<_SittingView> {
     final index = _sectionIndex.clamp(0, sections.length - 1);
     final section = sections[index];
 
+    final u = context.universe;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
@@ -83,7 +85,9 @@ class _SittingViewState extends State<_SittingView> {
         if (leave == true && context.mounted) Navigator.of(context).pop();
       },
       child: Scaffold(
+        backgroundColor: u.isChristmasWinter ? Colors.transparent : null,
         appBar: AppBar(
+          backgroundColor: u.isChristmasWinter ? u.surface : null,
           title: Text(ieltsSkillLabel(section.skill)),
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(48),

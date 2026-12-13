@@ -1,0 +1,199 @@
+﻿@startuml
+top to bottom direction
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 12
+skinparam nodesep 18
+skinparam ranksep 30
+hide circle
+skinparam linetype ortho
+
+together {
+  entity "roles" as roles {
+    * id : UUID <<PK>>
+    --
+    slug : VARCHAR
+    level : INT
+  }
+
+  entity "users" as users {
+    * id : UUID <<PK>>
+    --
+    email : VARCHAR
+    username : VARCHAR
+    level : VARCHAR
+    role_level : INT
+    role_id : UUID <<FK>>
+    is_verified : BOOL
+  }
+
+  entity "user_wallets" as wallets {
+    * id : UUID <<PK>>
+    --
+    user_id : UUID <<FK>>
+    gems : INT
+  }
+
+  entity "user_proficiency_profiles" as prof {
+    * id : UUID <<PK>>
+    --
+    user_id : UUID <<FK>>
+    assessed_level : VARCHAR
+    overall_score : FLOAT
+  }
+}
+
+together {
+  entity "courses" as courses {
+    * id : UUID <<PK>>
+    --
+    title : VARCHAR
+    level : VARCHAR
+    category_id : UUID <<FK>>
+    total_lessons : INT
+    is_published : BOOL
+  }
+
+  entity "units" as units {
+    * id : UUID <<PK>>
+    --
+    course_id : UUID <<FK>>
+    title : VARCHAR
+    order_index : INT
+  }
+
+  entity "lessons" as lessons {
+    * id : UUID <<PK>>
+    --
+    unit_id : UUID <<FK>>
+    title : VARCHAR
+    content : JSONB
+    xp_reward : INT
+  }
+
+  entity "content_bank_items" as content_bank {
+    * id : UUID <<PK>>
+    --
+    slug : VARCHAR
+    content_type : VARCHAR
+    skill : VARCHAR
+    cefr_level : VARCHAR
+    qa_status : VARCHAR
+    publication_status : VARCHAR
+  }
+}
+
+together {
+  entity "vocabulary_items" as vocab {
+    * id : UUID <<PK>>
+    --
+    word : VARCHAR
+    part_of_speech : ENUM
+    difficulty_level : ENUM
+    translation : JSONB
+    tags : JSONB
+  }
+
+  entity "user_vocabulary" as user_vocab {
+    * id : UUID <<PK>>
+    --
+    user_id : UUID <<FK>>
+    vocabulary_id : UUID <<FK>>
+    status : VARCHAR
+    stability : FLOAT
+    next_review_date : TIMESTAMP
+  }
+
+  entity "game_words" as game_words {
+    * id : UUID <<PK>>
+    --
+    word : VARCHAR
+    cefr_level : VARCHAR
+    category : VARCHAR
+  }
+
+  entity "game_sessions" as game_sessions {
+    * id : UUID <<PK>>
+    --
+    user_id : UUID <<FK>>
+    game_type : VARCHAR
+    cefr_level : VARCHAR
+    xp_earned : INT
+  }
+}
+
+together {
+  entity "grammar_items" as grammar {
+    * id : UUID <<PK>>
+    --
+    title : VARCHAR
+    cefr_level : VARCHAR
+  }
+
+  entity "question_bank" as questions {
+    * id : UUID <<PK>>
+    --
+    grammar_id : UUID <<FK>>
+    prompt : TEXT
+    options : JSONB
+    answer : VARCHAR
+  }
+
+  entity "achievements" as achievements {
+    * id : UUID <<PK>>
+    --
+    slug : VARCHAR
+    category : VARCHAR
+    gem_reward : INT
+  }
+
+  entity "user_achievements" as user_ach {
+    * id : UUID <<PK>>
+    --
+    user_id : UUID <<FK>>
+    achievement_id : UUID <<FK>>
+  }
+
+  entity "ielts_tests" as ielts_t {
+    * id : UUID <<PK>>
+    --
+    slug : VARCHAR
+    test_type : VARCHAR
+    is_published : BOOL
+  }
+
+  entity "ielts_attempts" as ielts_a {
+    * id : UUID <<PK>>
+    --
+    user_id : UUID <<FK>>
+    test_id : UUID <<FK>>
+    overall_band : FLOAT
+  }
+}
+
+roles ||--o{ users
+users ||--|| wallets
+users ||--|| prof
+users ||--o{ user_vocab
+users ||--o{ game_sessions
+users ||--o{ user_ach
+users ||--o{ ielts_a
+
+courses ||--o{ units
+units ||--o{ lessons
+vocab ||--o{ user_vocab
+grammar ||--o{ questions
+achievements ||--o{ user_ach
+ielts_t ||--o{ ielts_a
+
+wallets -[hidden]d- courses
+courses -[hidden]r- units
+units -[hidden]r- lessons
+lessons -[hidden]r- content_bank
+content_bank -[hidden]d- vocab
+game_sessions -[hidden]d- achievements
+@enduml

@@ -20,6 +20,9 @@ class UserVocabularyEntity {
   final String? notes;
   final DateTime addedAt;
   final String? word;
+  final String? definition;
+  final String? vietnameseTranslation;
+  final String? pronunciation;
 
   const UserVocabularyEntity({
     required this.id,
@@ -39,5 +42,8 @@ class UserVocabularyEntity {
     this.notes,
     required this.addedAt,
     this.word,
+    this.definition,
+    this.vietnameseTranslation,
+    this.pronunciation,
   });
 }

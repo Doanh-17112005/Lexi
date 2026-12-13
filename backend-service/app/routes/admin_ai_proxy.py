@@ -34,8 +34,15 @@ def _admin_headers() -> dict[str, str]:
     return {"X-Admin-Key": api_key}
 
 
-async def _forward(method: str, path: str, *, params: dict | None = None, json: Any = None) -> Any:
-    url = f"{settings.AI_SERVICE_URL.rstrip('/')}/admin{path}"
+async def _forward(
+    method: str,
+    path: str,
+    *,
+    params: dict | None = None,
+    json: Any = None,
+    prefix: str = "/admin",
+) -> Any:
+    url = f"{settings.AI_SERVICE_URL.rstrip('/')}{prefix}{path}"
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             resp = await client.request(method, url, params=params, json=json, headers=_admin_headers())
@@ -77,3 +84,11 @@ async def update_ai_config(
     _admin: User = Depends(get_current_super_admin),
 ) -> Any:
     return await _forward("PUT", "/config", json=payload)
+
+
+@router.get("/monitoring/dashboard")
+async def get_ai_monitoring_dashboard(
+    _admin: User = Depends(get_current_super_admin),
+) -> Any:
+    """Proxy AI service monitoring dashboard behind backend super-admin JWT + RBAC."""
+    return await _forward("GET", "/monitoring/dashboard", prefix="/ai")

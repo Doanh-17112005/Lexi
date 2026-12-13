@@ -1,22 +1,15 @@
 import 'dart:math' as math;
 import 'dart:ui';
-import 'package:flutter/material.dart';
-import 'package:lexilingo_app/core/theme/app_theme.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// AuthGradientBackground
-//
-// Multi-layer parallax background for the login screen.
-//
-// Layer order (back → front):
-//  1. background.png  — full-screen sky background (static)
-//  2. left-top-island.png    — island anchored top-left, gentle float
-//  3. right-top-island.png   — island anchored top-right, opposite float phase
-//  4. bird.png               — centred in screen, soft up-down float
-//  5. big-bottom-land.png    — foreground ground strip pinned to bottom
-//  6. Sparkle particles      — animated rising sparkles
-//  7. child                  — login form content
-// ─────────────────────────────────────────────────────────────────────────────
+import 'package:flutter/material.dart';
+import 'package:lexilingo_app/core/theme/universe_theme.dart';
+
+/// Procedural multi-layer [UniverseTokens] observatory / winter gradient
+/// background for authentication screens.
+///
+/// Adapts automatically between Default Universe Light/Dark and Christmas
+/// Winter Light/Dark without relying on external raster assets, and respects
+/// `MediaQuery.maybeDisableAnimationsOf(context)` for reduced motion.
 class AuthGradientBackground extends StatefulWidget {
   final Widget child;
 
@@ -28,11 +21,7 @@ class AuthGradientBackground extends StatefulWidget {
 
 class _AuthGradientBackgroundState extends State<AuthGradientBackground>
     with TickerProviderStateMixin {
-  // Island + bird floating (loops back and forth)
   late final AnimationController _floatCtrl;
-  // Bird has its own slightly different rhythm
-  late final AnimationController _birdCtrl;
-  // Rising sparkle particles
   late final AnimationController _particleCtrl;
   late final List<_Particle> _particles;
 
@@ -42,147 +31,199 @@ class _AuthGradientBackgroundState extends State<AuthGradientBackground>
 
     _floatCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 4),
-    )..repeat(reverse: true);
-
-    _birdCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2800),
-    )..repeat(reverse: true);
+      duration: const Duration(seconds: 6),
+    );
 
     _particleCtrl = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 12),
-    )..repeat();
+    );
 
     final rng = math.Random(42);
     _particles = List.generate(18, (i) => _Particle.random(rng, i));
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimations();
+  }
+
+  void _syncAnimations() {
+    final reducedMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reducedMotion) {
+      _floatCtrl.stop();
+      _particleCtrl.stop();
+    } else {
+      if (!_floatCtrl.isAnimating) {
+        _floatCtrl.repeat(reverse: true);
+      }
+      if (!_particleCtrl.isAnimating) {
+        _particleCtrl.repeat();
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _floatCtrl.dispose();
-    _birdCtrl.dispose();
     _particleCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final u = context.universe;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isWinter = u.isChristmasWinter;
     final size = MediaQuery.sizeOf(context);
 
-    // Island float: ±10 px vertical, eased in/out
-    final islandFloat = Tween<double>(
-      begin: -10.0,
-      end: 10.0,
-    ).animate(CurvedAnimation(parent: _floatCtrl, curve: Curves.easeInOut));
+    final List<Color> skyColors;
+    final Color primaryOrbColor;
+    final Color secondaryOrbColor;
+    final Color horizonColor;
+    final List<Color> particlePalette;
 
-    // Bird float: ±14 px vertical, slightly different curve
-    final birdFloat = Tween<double>(
-      begin: -14.0,
-      end: 14.0,
-    ).animate(CurvedAnimation(parent: _birdCtrl, curve: Curves.easeInOut));
+    if (isWinter) {
+      // Keep AuthGradientBackground translucent in Christmas Mode so the global
+      // 7-layer ChristmasWonderlandShell WebP illustration at MaterialApp.builder
+      // shines clearly behind Welcome / Login / Register / Onboarding forms.
+      skyColors = isDark
+          ? [
+              u.canvas.withValues(alpha: 0.40),
+              u.midnightBlue.withValues(alpha: 0.22),
+              Colors.transparent,
+            ]
+          : [
+              u.snowWhite.withValues(alpha: 0.45),
+              Color.lerp(u.snowWhite, u.pineGreenContainer, 0.55)!
+                  .withValues(alpha: 0.24),
+              Colors.transparent,
+            ];
+      primaryOrbColor = (isDark ? u.warmGold : u.pineGreen)
+          .withValues(alpha: isDark ? 0.14 : 0.11);
+      secondaryOrbColor = (isDark ? u.teal : u.christmasRed)
+          .withValues(alpha: isDark ? 0.12 : 0.08);
+      horizonColor = (isDark ? u.snowWhite : u.frostBorder)
+          .withValues(alpha: isDark ? 0.08 : 0.45);
+      particlePalette = [
+        u.snowWhite,
+        u.warmGold,
+        u.teal,
+        u.christmasRed,
+      ];
+    } else {
+      skyColors = isDark
+          ? [
+              u.canvas,
+              u.heroSurface,
+              u.surface,
+            ]
+          : [
+              u.canvas,
+              Color.lerp(u.canvas, u.tealContainer, 0.55)!,
+              u.surfaceAlt,
+            ];
+      primaryOrbColor = u.teal.withValues(alpha: isDark ? 0.14 : 0.11);
+      secondaryOrbColor = u.violet.withValues(alpha: isDark ? 0.14 : 0.10);
+      horizonColor = u.borderSubtle.withValues(alpha: isDark ? 0.28 : 0.45);
+      particlePalette = [
+        u.amber,
+        u.teal,
+        u.violet,
+        u.coral,
+      ];
+    }
+
+    final floatOffset = Tween<double>(
+      begin: -12.0,
+      end: 12.0,
+    ).animate(CurvedAnimation(parent: _floatCtrl, curve: Curves.easeInOut));
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        // ── Layer 1: Sky background (static, deepest) ─────────────────────
-        Image.asset(
-          'assets/login/background.png',
-          fit: BoxFit.cover,
-          width: double.infinity,
-          height: double.infinity,
-        ),
-
-        // ── Layer 2: Left-top island (floats up/down) ─────────────────────
-        AnimatedBuilder(
-          animation: islandFloat,
-          builder: (_, child) =>
-              Positioned(left: 0, top: islandFloat.value - 20, child: child!),
-          child: Image.asset(
-            'assets/login/left-top-island.png',
-            width: size.width * 0.48,
-            fit: BoxFit.contain,
-            alignment: Alignment.topLeft,
-          ),
-        ),
-
-        // ── Layer 3: Right-top island (opposite phase) ────────────────────
-        AnimatedBuilder(
-          animation: islandFloat,
-          builder: (_, child) => Positioned(
-            right: 0,
-            top: -islandFloat.value, // inverted for parallax feel
-            child: child!,
-          ),
-          child: Image.asset(
-            'assets/login/right-top-island.png',
-            width: size.width * 0.48,
-            fit: BoxFit.contain,
-            alignment: Alignment.topRight,
-          ),
-        ),
-
-        // ── Layer 4: Bird (centered, gentle float) ────────────────────────
-        AnimatedBuilder(
-          animation: birdFloat,
-          builder: (_, child) {
-            final birdW = size.width * 0.55;
-            return Positioned(
-              left: (size.width - birdW) / 2,
-              top: size.height * 0.18 + birdFloat.value,
-              child: child!,
-            );
-          },
-          child: Image.asset(
-            'assets/login/bird.png',
-            width: size.width * 0.55,
-            fit: BoxFit.contain,
-          ),
-        ),
-
-        // ── Layer 5: Big bottom land (foreground, pinned to bottom) ───────
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: FractionalTranslation(
-            translation: const Offset(0, 0.13),
-            child: Image.asset(
-              'assets/login/big-bottom-land.png',
-              fit: BoxFit.fitWidth,
-              alignment: Alignment.bottomCenter,
+        // Layer 1: Universe / Winter sky gradient
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: skyColors,
+                ),
+              ),
             ),
           ),
         ),
 
-        // ── Layer 6: Floating sparkle particles ───────────────────────────
-        AnimatedBuilder(
-          animation: _particleCtrl,
-          builder: (_, __) {
-            return Stack(
-              children: _particles.map((p) {
-                final t = (_particleCtrl.value + p.phaseOffset) % 1.0;
-                final x = p.startX * size.width;
-                final y = p.startY * size.height - t * p.travel * size.height;
-                final opacity = _particleOpacity(t);
-
-                return Positioned(
-                  left: x + math.sin(t * 2 * math.pi * p.swayFreq) * p.swayAmp,
-                  top: y,
-                  child: Opacity(
-                    opacity: opacity,
-                    child: _ParticleWidget(particle: p),
-                  ),
-                );
-              }).toList(),
-            );
-          },
+        // Layer 2: Ambient observatory / winter aura orbs & soft horizon
+        Positioned.fill(
+          child: IgnorePointer(
+            child: RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: floatOffset,
+                builder: (context, _) {
+                  return CustomPaint(
+                    painter: _ObservatoryBackdropPainter(
+                      floatY: floatOffset.value,
+                      primaryOrbColor: primaryOrbColor,
+                      secondaryOrbColor: secondaryOrbColor,
+                      horizonColor: horizonColor,
+                      accentRingColor: (isWinter ? u.warmGold : u.teal)
+                          .withValues(alpha: isDark ? 0.18 : 0.16),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
         ),
 
-        // ── Layer 7: Page content (login form) ────────────────────────────
+        // Layer 3: Gentle rising starlight / snowfall particles
+        Positioned.fill(
+          child: IgnorePointer(
+            child: RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _particleCtrl,
+                builder: (_, __) {
+                  return Stack(
+                    children: [
+                      for (int i = 0; i < _particles.length; i++)
+                        _buildParticle(
+                          _particles[i],
+                          particlePalette[i % particlePalette.length],
+                          size,
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+
+        // Layer 4: Interactive auth form content
         widget.child,
       ],
+    );
+  }
+
+  Widget _buildParticle(_Particle p, Color color, Size size) {
+    final t = (_particleCtrl.value + p.phaseOffset) % 1.0;
+    final x = p.startX * size.width;
+    final y = p.startY * size.height - t * p.travel * size.height;
+    final opacity = _particleOpacity(t);
+
+    return Positioned(
+      left: x + math.sin(t * 2 * math.pi * p.swayFreq) * p.swayAmp,
+      top: y,
+      child: Opacity(
+        opacity: opacity,
+        child: _ParticleWidget(size: p.size, color: color),
+      ),
     );
   }
 
@@ -194,18 +235,76 @@ class _AuthGradientBackgroundState extends State<AuthGradientBackground>
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Particle data + widget
-// ─────────────────────────────────────────────────────────────────────────────
+class _ObservatoryBackdropPainter extends CustomPainter {
+  const _ObservatoryBackdropPainter({
+    required this.floatY,
+    required this.primaryOrbColor,
+    required this.secondaryOrbColor,
+    required this.horizonColor,
+    required this.accentRingColor,
+  });
+
+  final double floatY;
+  final Color primaryOrbColor;
+  final Color secondaryOrbColor;
+  final Color horizonColor;
+  final Color accentRingColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+
+    final w = size.width;
+    final h = size.height;
+
+    canvas.drawCircle(
+      Offset(w * 0.18, h * 0.20 + floatY),
+      math.min(w, h) * 0.28,
+      Paint()..color = primaryOrbColor,
+    );
+    canvas.drawCircle(
+      Offset(w * 0.84, h * 0.30 - floatY * 0.8),
+      math.min(w, h) * 0.24,
+      Paint()..color = secondaryOrbColor,
+    );
+
+    canvas.drawCircle(
+      Offset(w * 0.50, h * 0.45),
+      math.min(w, h) * 0.40,
+      Paint()
+        ..color = accentRingColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+
+    final horizon = Path()
+      ..moveTo(0, h * 0.82)
+      ..quadraticBezierTo(w * 0.35, h * 0.74, w * 0.70, h * 0.83)
+      ..quadraticBezierTo(w * 0.88, h * 0.87, w, h * 0.79)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(horizon, Paint()..color = horizonColor);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ObservatoryBackdropPainter oldDelegate) {
+    return oldDelegate.floatY != floatY ||
+        oldDelegate.primaryOrbColor != primaryOrbColor ||
+        oldDelegate.secondaryOrbColor != secondaryOrbColor ||
+        oldDelegate.horizonColor != horizonColor ||
+        oldDelegate.accentRingColor != accentRingColor;
+  }
+}
+
 class _Particle {
-  final double startX; // 0-1 relative to screen width
-  final double startY; // start Y (0-1 from top – we start near bottom)
-  final double travel; // fraction of screen height to travel upward
+  final double startX;
+  final double startY;
+  final double travel;
   final double size;
   final double phaseOffset;
-  final double swayAmp; // horizontal sway pixels
-  final double swayFreq; // sway cycles per loop
-  final Color color;
+  final double swayAmp;
+  final double swayFreq;
 
   const _Particle({
     required this.startX,
@@ -215,49 +314,40 @@ class _Particle {
     required this.phaseOffset,
     required this.swayAmp,
     required this.swayFreq,
-    required this.color,
   });
 
   factory _Particle.random(math.Random rng, int index) {
-    final colors = const [
-      AppColors.gold, // gold
-      Color(0xFF80DEEA), // cyan
-      Color(0xFFA5D6A7), // mint
-      Color(0xFFCE93D8), // lavender
-      Color(0xFFFFAB91), // peach
-      Color(0xFFE6EE9C), // lime
-    ];
     return _Particle(
       startX: rng.nextDouble(),
-      startY: 0.8 + rng.nextDouble() * 0.35, // start in lower portion
+      startY: 0.8 + rng.nextDouble() * 0.35,
       travel: 0.45 + rng.nextDouble() * 0.4,
-      size: 4.0 + rng.nextDouble() * 7.0,
+      size: 4.0 + rng.nextDouble() * 6.5,
       phaseOffset: rng.nextDouble(),
-      swayAmp: 8.0 + rng.nextDouble() * 20.0,
+      swayAmp: 8.0 + rng.nextDouble() * 18.0,
       swayFreq: 0.5 + rng.nextDouble() * 1.5,
-      color: colors[index % colors.length],
     );
   }
 }
 
 class _ParticleWidget extends StatelessWidget {
-  final _Particle particle;
+  final double size;
+  final Color color;
 
-  const _ParticleWidget({required this.particle});
+  const _ParticleWidget({required this.size, required this.color});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: particle.size,
-      height: particle.size,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: particle.color.withValues(alpha: 0.65),
+        color: color.withValues(alpha: 0.55),
         boxShadow: [
           BoxShadow(
-            color: particle.color.withValues(alpha: 0.4),
-            blurRadius: particle.size * 1.5,
-            spreadRadius: particle.size * 0.3,
+            color: color.withValues(alpha: 0.32),
+            blurRadius: size * 1.4,
+            spreadRadius: size * 0.25,
           ),
         ],
       ),
@@ -274,7 +364,6 @@ class AuthPageRoute<T> extends PageRouteBuilder<T> {
     : super(
         pageBuilder: (context, animation, secondaryAnimation) => page,
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          // Fade + Scale transition
           final fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
             CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
           );
@@ -319,29 +408,28 @@ class GlassmorphicAuthCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final u = context.universe;
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
         child: Container(
-          padding: padding ?? EdgeInsets.all(24),
+          padding: padding ?? const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: Theme.of(
-              context,
-            ).colorScheme.surface.withValues(alpha: 0.35),
+            color: u.surface.withValues(alpha: 0.72),
             borderRadius: BorderRadius.circular(borderRadius),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.08),
+                color: u.shadowColor,
                 blurRadius: 24,
                 spreadRadius: 2,
-                offset: Offset(0, 8),
+                offset: const Offset(0, 8),
               ),
             ],
             border: Border.all(
-              color: Theme.of(
-                context,
-              ).colorScheme.surface.withValues(alpha: 0.45),
+              color: u.isChristmasWinter
+                  ? u.frostBorder.withValues(alpha: 0.85)
+                  : u.borderSubtle.withValues(alpha: 0.75),
               width: 1.5,
             ),
           ),

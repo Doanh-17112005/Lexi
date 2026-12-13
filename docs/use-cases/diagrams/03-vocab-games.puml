@@ -1,0 +1,40 @@
+@startuml
+left to right direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+
+actor "Learner" as Learner
+actor "Free Dictionary API" as DictAPI <<External>>
+
+rectangle "Nhóm 3: Từ vựng SRS và Trò chơi Học tập" {
+  usecase "UC14: Tra cứu thư viện từ, Word of the Day và từ điển" as UC14
+  usecase "UC15: Quản lý bộ từ cá nhân và bộ thẻ (Decks)" as UC15
+  usecase "UC16: Ôn tập từ vựng và khái niệm đến hạn FSRS" as UC16
+  usecase "UC17: Luyện phát âm từ vựng và chấm điểm STT" as UC17
+  usecase "UC18: Chơi 6 mini-game từ vựng và ngữ pháp" as UC18
+  usecase "UC19: Xem lịch sử từ đã chơi và giải thích sâu" as UC19
+  usecase "UC12: Theo dõi hồ sơ năng lực và Sổ lỗi sai" as UC12
+  usecase "UC30: Tích lũy XP, Streak và Daily Challenges" as UC30
+  usecase "UC31: Mở khóa Thành tựu" as UC31
+}
+
+Learner -- UC14
+Learner -- UC15
+Learner -- UC16
+Learner -- UC17
+Learner -- UC18
+Learner -- UC19
+
+UC15 .> UC14 : <<extend>>\n(lưu nhanh từ tra cứu)
+UC16 .> UC15 : <<include>>
+UC16 .> UC30 : <<include>>
+UC18 .> UC30 : <<include>>
+UC18 .> UC31 : <<extend>>
+UC18 .> UC12 : <<extend>>\n(ghi lỗi sai khi trả lời sai)
+UC19 .> UC18 : <<extend>>
+UC19 .> UC15 : <<extend>>\n(thêm từ vào ôn tập SRS)
+
+UC14 -- DictAPI
+@enduml

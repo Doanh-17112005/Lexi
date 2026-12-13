@@ -1,0 +1,40 @@
+@startuml
+
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam classAttributeIconSize 0
+skinparam roundcorner 6
+
+autonumber
+skinparam sequenceMessageAlign center
+
+actor "Học viên / Admin" as U
+participant "Giao diện\n(:5174 / :5173)" as FE
+participant "Backend FastAPI\n(:8000)" as BE
+participant "AI Service\n(:8001)" as AI
+database "PostgreSQL / Mongo" as DB
+
+== 1. Học Từ vựng FSRS và Trợ lý AI Lexi ==
+U -> FE : Bấm Lưu nhanh từ hoặc Gửi tin nhắn hỏi Lexi
+alt Lưu nhanh và Ôn tập FSRS
+  FE -> BE : POST /api/v1/vocabulary/collection/quick-save
+  BE -> DB : Lưu user_vocabulary và cập nhật stability FSRS
+  DB --> BE : Xác nhận đã lưu (hiện trong Danh sách từ đã lưu)
+else Hội thoại AI Lexi kèm công tắc Tự đọc TTS
+  FE -> BE : Chuyển tiếp yêu cầu đến AI Lexi
+  BE -> AI : POST /api/v1/lexi/chat
+  AI -> DB : Lưu hội thoại vào MongoDB và chẩn đoán lỗi
+  AI --> FE : Trả phản hồi (chỉ đọc Edge-TTS khi bật Tự đọc)
+end
+
+== 2. Kiểm duyệt Học liệu Content Bank QA ==
+U -> FE : Admin mở Hàng đợi QA và chọn Duyệt / Xuất bản
+FE -> BE : POST /api/v1/admin/content-bank/items/{id}/review
+BE -> DB : Kiểm tra near_dup_hash, cập nhật qa_status = APPROVED
+BE -> DB : Ghi vết thao tác vào content_bank_audit_logs
+DB --> BE : Trạng thái PUBLISHED sẵn sàng cho người học
+BE --> FE : Cập nhật trạng thái Đã xuất bản trên giao diện Admin
+@enduml

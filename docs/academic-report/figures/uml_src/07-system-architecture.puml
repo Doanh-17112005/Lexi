@@ -1,0 +1,71 @@
+﻿@startuml
+top to bottom direction
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam nodesep 20
+skinparam ranksep 36
+
+node "Tầng Giao diện (Client)" {
+  [Flutter Web Learner\n(Dart 3, Provider, Cổng 5174)] as LearnerWeb
+  [React Admin Console\n(TypeScript, Vite, Cổng 5173)] as AdminWeb
+}
+
+node "Tầng Cổng API (Gateway)" {
+  [Nginx Reverse Proxy\n(nginx:1.27-alpine, Cổng 80/443)] as Gateway
+}
+
+node "Tầng Nghiệp vụ (Application Services)" {
+  [Celery Beat và Worker\n(12+ tác vụ định kỳ)] as Celery
+  [FastAPI Backend Service\n(Python 3.12, SQLAlchemy Async, Cổng 8000)] as Backend
+  [FastAPI AI Service\n(LangGraph, Whisper STT, Piper TTS, Cổng 8001)] as AIService
+}
+
+database "Tầng Lưu trữ (Data Layer)" {
+  [PostgreSQL 16\n(79 bảng chính + Alembic)] as PG
+  [Redis 7\n(Cache + Blacklist + Stream)] as Redis
+  [MongoDB 7\n(Hội thoại Lexi và Logs)] as Mongo
+  [KuzuDB Runtime\n(Knowledge Graph cục bộ)] as Kuzu
+  PG -[hidden]r- Redis
+  PG -[hidden]d- Mongo
+  Redis -[hidden]d- Kuzu
+  Mongo -[hidden]r- Kuzu
+}
+
+cloud "Dịch vụ Bên ngoài (External Actors)" {
+  [Google Gemini / Groq / HuggingFace] as LLM
+  [Firebase Auth / FCM / Google OAuth] as AuthPush
+  [YouTube / News / Podcast / Gutendex / Dict] as MediaAPI
+  [SMTP Email / RevenueCat IAP] as InfraExt
+  LLM -[hidden]r- AuthPush
+  LLM -[hidden]d- MediaAPI
+  AuthPush -[hidden]d- InfraExt
+  MediaAPI -[hidden]r- InfraExt
+}
+
+LearnerWeb --> Gateway : HTTPS REST / WS
+AdminWeb --> Gateway : HTTPS REST
+Gateway --> Backend : /api/v1/*
+Gateway --> AIService : /api/v1/lexi/*, /tts/*, /stt/*
+
+Backend -r-> AIService : Proxy, IELTS, Writing Diff
+Backend --> PG : Asyncpg ORM
+Backend --> Redis : Cache, OTP, Streams
+Backend --> MediaAPI : Học liệu mở
+Backend --> AuthPush : OAuth và Push
+Backend --> InfraExt : SMTP và IAP
+Backend --> LLM : Content Studio / Fallback
+
+AIService --> Mongo : Chat và Messages
+AIService --> Redis : Quota và Cache
+AIService --> Kuzu : Đồ thị kiến thức
+AIService --> LLM : Suy luận LLM
+
+Celery --> PG : Đọc/Ghi tác vụ
+Celery --> Redis : Rút Stream và Lịch
+Celery --> AuthPush : Nhắc học FCM
+@enduml

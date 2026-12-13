@@ -1,0 +1,331 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-11-26T18:48:17.351665+00:00",
+  "target_verified_count": 7000,
+  "target_note": "Project vocabulary scale goal (7,000 CEFR-verified headwords)",
+  "cefr_targets": {
+    "A1": 500,
+    "A2": 750,
+    "B1": 1000,
+    "B2": 1250,
+    "C1": 1500,
+    "C2": 2000
+  },
+  "cefr_progress": {
+    "A1": {
+      "target": 500,
+      "verified_published": 0,
+      "staged_valid": 549,
+      "progress_pct": 0.0
+    },
+    "A2": {
+      "target": 750,
+      "verified_published": 0,
+      "staged_valid": 465,
+      "progress_pct": 0.0
+    },
+    "B1": {
+      "target": 1000,
+      "verified_published": 0,
+      "staged_valid": 288,
+      "progress_pct": 0.0
+    },
+    "B2": {
+      "target": 1250,
+      "verified_published": 0,
+      "staged_valid": 168,
+      "progress_pct": 0.0
+    },
+    "C1": {
+      "target": 1500,
+      "verified_published": 0,
+      "staged_valid": 138,
+      "progress_pct": 0.0
+    },
+    "C2": {
+      "target": 2000,
+      "verified_published": 0,
+      "staged_valid": 132,
+      "progress_pct": 0.0
+    }
+  },
+  "total_raw": 1740,
+  "valid_count": 1740,
+  "rejected_count": 0,
+  "quarantined_blocked_count": 26,
+  "quarantined_blocked": [
+    {
+      "word": "rationale",
+      "cefr_level": "C1",
+      "part_of_speech": "noun",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "nuanced",
+      "cefr_level": "C1",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "ubiquitous",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "serendipity",
+      "cefr_level": "C2",
+      "part_of_speech": "noun",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "anachronism",
+      "cefr_level": "C2",
+      "part_of_speech": "noun",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "capricious",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "conundrum",
+      "cefr_level": "C2",
+      "part_of_speech": "noun",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "dichotomy",
+      "cefr_level": "C2",
+      "part_of_speech": "noun",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "equivocal",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "incongruous",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "ineffable",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "laconic",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "obfuscate",
+      "cefr_level": "C2",
+      "part_of_speech": "verb",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "parsimonious",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "pernicious",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "quintessential",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "recalcitrant",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "sagacious",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "sycophant",
+      "cefr_level": "C2",
+      "part_of_speech": "noun",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "tenuous",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "vitriolic",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "circumspect",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "deleterious",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "elucidate",
+      "cefr_level": "C2",
+      "part_of_speech": "verb",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "idiosyncratic",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    },
+    {
+      "word": "perspicacious",
+      "cefr_level": "C2",
+      "part_of_speech": "adjective",
+      "audit_status": "BLOCKED",
+      "publication_status": "QUARANTINED",
+      "reason": "Missing verifiable Oxford/Cambridge/EVP CEFR sense badge; quarantined and replaced in active staging."
+    }
+  ],
+  "by_cefr": {
+    "A1": {
+      "total": 549,
+      "CONFIRMED_SOURCE": 549,
+      "CONFLICT": 0,
+      "BLOCKED": 0,
+      "NEEDS_REVIEW": 549,
+      "DRAFT": 549
+    },
+    "A2": {
+      "total": 465,
+      "CONFIRMED_SOURCE": 465,
+      "CONFLICT": 0,
+      "BLOCKED": 0,
+      "NEEDS_REVIEW": 465,
+      "DRAFT": 465
+    },
+    "B1": {
+      "total": 288,
+      "CONFIRMED_SOURCE": 288,
+      "CONFLICT": 0,
+      "BLOCKED": 0,
+      "NEEDS_REVIEW": 288,
+      "DRAFT": 288
+    },
+    "B2": {
+      "total": 168,
+      "CONFIRMED_SOURCE": 168,
+      "CONFLICT": 0,
+      "BLOCKED": 0,
+      "NEEDS_REVIEW": 168,
+      "DRAFT": 168
+    },
+    "C1": {
+      "total": 138,
+      "CONFIRMED_SOURCE": 138,
+      "CONFLICT": 0,
+      "BLOCKED": 0,
+      "NEEDS_REVIEW": 138,
+      "DRAFT": 138
+    },
+    "C2": {
+      "total": 132,
+      "CONFIRMED_SOURCE": 132,
+      "CONFLICT": 0,
+      "BLOCKED": 0,
+      "NEEDS_REVIEW": 132,
+      "DRAFT": 132
+    }
+  },
+  "by_audit_status": {
+    "CONFIRMED_SOURCE": 1740,
+    "CONFLICT": 0,
+    "BLOCKED": 0
+  },
+  "by_qa_status": {
+    "NEEDS_REVIEW": 1740
+  },
+  "by_verification_status": {
+    "VERIFIED": 0,
+    "NEEDS_REVIEW": 1740,
+    "AI_GENERATED": 0,
+    "UNREVIEWED": 0
+  },
+  "quality_checks_passed": true
+}

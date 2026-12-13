@@ -9,6 +9,7 @@ import 'package:lexilingo_app/core/widgets/quick_save_selection_area.dart';
 import 'package:lexilingo_app/core/widgets/quick_save_word_sheet.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
 import 'package:lexilingo_app/core/widgets/app_back_button.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 
 import '../../../achievements/presentation/providers/achievement_provider.dart';
 import '../../../achievements/presentation/widgets/achievement_unlock_overlay.dart';
@@ -277,11 +278,12 @@ class _TopicChatPageState extends State<TopicChatPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight),
       appBar: _buildAppBar(isDark),
       body: Consumer<StoryProvider>(
         builder: (context, provider, child) {
@@ -956,15 +958,21 @@ class _StoryContextHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
 
     return Container(
       margin: const EdgeInsets.all(12),
       padding: EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isDark
-            ? AppColors.surfaceDarkCard
-            : Theme.of(context).colorScheme.surface,
+        color: u.isChristmasWinter
+            ? u.surface
+            : (isDark
+                  ? AppColors.surfaceDarkCard
+                  : Theme.of(context).colorScheme.surface),
         borderRadius: BorderRadius.circular(16),
+        border: u.isChristmasWinter
+            ? Border.all(color: u.frostBorder)
+            : null,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.14 : 0.03),
@@ -975,21 +983,28 @@ class _StoryContextHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: AppColorRoles.primary(
-              isDark,
-            ).withValues(alpha: 0.16),
-            child: Text(
-              session.rolePersona.name.isNotEmpty
-                  ? session.rolePersona.name[0]
-                  : '?',
-              style: TextStyle(
-                color: AppColorRoles.primary(isDark),
-                fontWeight: FontWeight.bold,
+          if (u.isChristmasWinter)
+            const OtterMascotWidget(
+              expression: OtterExpression.happy,
+              santaCostume: true,
+              size: 40,
+            )
+          else
+            CircleAvatar(
+              radius: 20,
+              backgroundColor: AppColorRoles.primary(
+                isDark,
+              ).withValues(alpha: 0.16),
+              child: Text(
+                session.rolePersona.name.isNotEmpty
+                    ? session.rolePersona.name[0]
+                    : '?',
+                style: TextStyle(
+                  color: AppColorRoles.primary(isDark),
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
-          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -1081,15 +1096,30 @@ class _TopicMessageBubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (!isUser) ...[
-                CircleAvatar(
-                  radius: 14,
-                  backgroundColor: AppColorRoles.primary(
-                    isDark,
-                  ).withValues(alpha: 0.16),
-                  child: Icon(
-                    Icons.smart_toy,
-                    size: 16,
-                    color: AppColorRoles.primary(isDark),
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: context.universe.isChristmasWinter
+                        ? context.universe.midnightBlue
+                        : AppColorRoles.primary(
+                            isDark,
+                          ).withValues(alpha: 0.14),
+                    border: context.universe.isChristmasWinter
+                        ? Border.all(
+                            color: context.universe.warmGold.withValues(
+                              alpha: 0.45,
+                            ),
+                          )
+                        : null,
+                  ),
+                  child: Center(
+                    child: OtterMascotWidget(
+                      expression: OtterExpression.happy,
+                      santaCostume: context.universe.isChristmasWinter,
+                      size: 24,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),

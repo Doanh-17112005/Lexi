@@ -7,10 +7,13 @@ import uuid
 from datetime import datetime, timezone
 from sqlalchemy import String, Integer, Boolean, Text, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
-from typing import List
+from typing import TYPE_CHECKING, List
 
 from app.core.database import Base
 from app.core.db_types import GUID, GUIDArray, TZDateTime, PortableJSON
+
+if TYPE_CHECKING:
+    from app.models.course_category import CourseCategory
 
 
 def count_exercises(content) -> int:

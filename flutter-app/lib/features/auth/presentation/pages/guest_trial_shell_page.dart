@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/illustrated/lexi_illustrated_widgets.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/auth/data/services/guest_session_service.dart';
 
 /// Public trial learning workspace for guests without an authenticated account.
@@ -235,22 +237,44 @@ class _GuestTrialShellPageState extends State<GuestTrialShellPage> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              color: isDark
-                  ? AppColors.surfaceDarkMuted
-                  : AppColors.primary.withValues(alpha: 0.08),
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 6,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              decoration: BoxDecoration(
+                color: context.universe.isChristmasWinter
+                    ? context.universe.pineGreenContainer
+                    : (isDark
+                          ? AppColors.surfaceDarkMuted
+                          : AppColors.primary.withValues(alpha: 0.08)),
+                border: Border(
+                  bottom: BorderSide(color: context.universe.borderSubtle),
+                ),
+              ),
+              child: Row(
                 children: [
-                  Text(
-                    'Chế độ Học thử • XP tạm: ${_progress.guestXp} • Đã học: ${_progress.learnedVocabIds.length}/${vocabList.length} từ',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  OtterMascotWidget(
+                    expression: OtterExpression.happy,
+                    santaCostume: context.universe.isChristmasWinter,
+                    size: 36,
                   ),
-                  TextButton(
-                    onPressed: widget.onRegisterRequested,
-                    child: const Text('Tạo tài khoản để lưu tiến độ →'),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Chế độ Học thử • XP tạm: ${_progress.guestXp} • Đã học: ${_progress.learnedVocabIds.length}/${vocabList.length} từ',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: context.universe.textPrimary,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: widget.onRegisterRequested,
+                          child: const Text('Tạo tài khoản để lưu tiến độ →'),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -293,104 +317,164 @@ class _GuestTrialShellPageState extends State<GuestTrialShellPage> {
     final card = vocabList[_flashcardIndex % vocabList.length];
     final id = card['id'].toString();
     final isLearned = _progress.learnedVocabIds.contains(id);
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            children: [
-              Text(
-                'Thẻ ${_flashcardIndex + 1}/${vocabList.length}',
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 12),
-              InkWell(
-                onTap: () =>
-                    setState(() => _flashcardFlipped = !_flashcardFlipped),
-                borderRadius: BorderRadius.circular(18),
-                child: Card(
-                  elevation: 2,
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      children: [
-                        Chip(label: Text('${card['cefr_level']} • ${card['part_of_speech']}')),
-                        const SizedBox(height: 16),
-                        Text(
-                          '${card['word']}',
-                          style: Theme.of(context).textTheme.headlineMedium
-                              ?.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '${card['phonetic']}',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 16),
-                        if (_flashcardFlipped) ...[
-                          const Divider(),
-                          const SizedBox(height: 12),
-                          Text(
-                            '${card['meaning']}',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Ví dụ: ${card['example']}',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                        ] else
-                          const Text('Nhấn vào thẻ để xem nghĩa và ví dụ'),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
+    final flashcardColumn = Column(
+      children: [
+        Text(
+          'Thẻ ${_flashcardIndex + 1}/${vocabList.length}',
+          style: Theme.of(context).textTheme.labelLarge,
+        ),
+        const SizedBox(height: 12),
+        InkWell(
+          onTap: () => setState(() => _flashcardFlipped = !_flashcardFlipped),
+          borderRadius: BorderRadius.circular(18),
+          child: Card(
+            elevation: 2,
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: _flashcardIndex > 0
-                        ? () => setState(() {
-                            _flashcardIndex--;
-                            _flashcardFlipped = false;
-                          })
-                        : null,
-                    icon: const Icon(Icons.arrow_back),
-                    label: const Text('Trước'),
-                  ),
-                  FilledButton.icon(
-                    onPressed: isLearned
-                        ? null
-                        : () => _markCurrentVocabLearned(id),
-                    icon: Icon(
-                      isLearned ? Icons.check_circle : Icons.bookmark_added,
+                  Chip(
+                    label: Text(
+                      '${card['cefr_level']} • ${card['part_of_speech']}',
                     ),
-                    label: Text(isLearned ? 'Đã thuộc (+10 XP)' : 'Đánh dấu đã thuộc'),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: _flashcardIndex + 1 < vocabList.length
-                        ? () => setState(() {
-                            _flashcardIndex++;
-                            _flashcardFlipped = false;
-                          })
-                        : null,
-                    icon: const Icon(Icons.arrow_forward),
-                    label: const Text('Tiếp'),
+                  const SizedBox(height: 10),
+                  Text(
+                    '${card['word']}',
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${card['phonetic']}',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 12),
+                  if (_flashcardFlipped) ...[
+                    const Divider(),
+                    const SizedBox(height: 10),
+                    Text(
+                      '${card['meaning']}',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Ví dụ: ${card['example']}',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ] else
+                    const Text('Nhấn vào thẻ để xem nghĩa và ví dụ'),
                 ],
               ),
-            ],
+            ),
           ),
         ),
-      ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _flashcardIndex > 0
+                  ? () => setState(() {
+                      _flashcardIndex--;
+                      _flashcardFlipped = false;
+                    })
+                  : null,
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('Trước'),
+            ),
+            FilledButton.icon(
+              onPressed: isLearned ? null : () => _markCurrentVocabLearned(id),
+              icon: Icon(
+                isLearned ? Icons.check_circle : Icons.bookmark_added,
+              ),
+              label: Text(isLearned ? 'Đã thuộc (+10 XP)' : 'Đánh dấu đã thuộc'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _flashcardIndex + 1 < vocabList.length
+                  ? () => setState(() {
+                      _flashcardIndex++;
+                      _flashcardFlipped = false;
+                    })
+                  : null,
+              icon: const Icon(Icons.arrow_forward),
+              label: const Text('Tiếp'),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final showcaseBadge = isVi ? 'Học thử LexiLingo' : 'Guest Trial Preview';
+    final showcaseTitle = isVi
+        ? 'Trải nghiệm từ vựng CEFR & Flashcards'
+        : 'Try CEFR Vocabulary & Flashcards';
+    final showcaseDesc = isVi
+        ? 'Lật thẻ, tích lũy XP tạm thời và đăng ký tài khoản miễn phí để lưu tiến độ học tập.'
+        : 'Flip cards, earn trial XP, and create a free account anytime to save your progress.';
+    final showcaseMetric =
+        '${_progress.learnedVocabIds.length}/${vocabList.length} ${isVi ? "từ đã học" : "learned"}';
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 720;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: isWide ? 980 : 560),
+              child: isWide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 7, child: flashcardColumn),
+                        const SizedBox(width: 18),
+                        Expanded(
+                          flex: 5,
+                          child: LexiIllustratedCard(
+                            scene: LexiIllustrationSceneType.vocabCefr,
+                            compact: true,
+                            badgeLabel: showcaseBadge,
+                            badgeIcon: Icons.explore_rounded,
+                            title: showcaseTitle,
+                            description: showcaseDesc,
+                            metricLabel: showcaseMetric,
+                            metricIcon: Icons.style_rounded,
+                            ctaLabel: isVi ? 'Tạo tài khoản' : 'Create Account',
+                            onTap: widget.onRegisterRequested,
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        flashcardColumn,
+                        const SizedBox(height: 20),
+                        LexiIllustratedBanner(
+                          scene: LexiIllustrationSceneType.vocabCefr,
+                          compact: true,
+                          badgeLabel: showcaseBadge,
+                          badgeIcon: Icons.explore_rounded,
+                          title: showcaseTitle,
+                          description: showcaseDesc,
+                          metricLabel: showcaseMetric,
+                          metricIcon: Icons.style_rounded,
+                          ctaLabel: isVi ? 'Tạo tài khoản' : 'Create Account',
+                          onTap: widget.onRegisterRequested,
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -398,15 +482,35 @@ class _GuestTrialShellPageState extends State<GuestTrialShellPage> {
     Map<String, dynamic>? theory,
     List<Map<String, dynamic>> questions,
   ) {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
+          constraints: const BoxConstraints(maxWidth: 720),
           child: !_showQuizPractice && theory != null
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    LexiIllustratedBanner(
+                      scene: LexiIllustrationSceneType.grammarCefr,
+                      compact: true,
+                      illustrationWidth: 180,
+                      illustrationHeight: 110,
+                      badgeLabel: isVi
+                          ? 'Lý thuyết → Thực hành'
+                          : 'Theory → Practice',
+                      badgeIcon: Icons.menu_book_rounded,
+                      title: isVi
+                          ? 'Nắm vững cấu trúc trước khi làm bài'
+                          : 'Master grammar rules before quizzing',
+                      description: isVi
+                          ? 'Đọc nhanh giải thích + ví dụ mẫu, sau đó thử sức với ${questions.length} câu hỏi chấm điểm tự động.'
+                          : 'Review the core rule and examples below, then test yourself with ${questions.length} auto-graded questions.',
+                      metricLabel: 'CEFR ${theory['level'] ?? 'A1'}',
+                      metricIcon: Icons.verified_rounded,
+                    ),
+                    const SizedBox(height: 16),
                     Chip(label: Text('Ngữ pháp ${theory['level'] ?? 'A1'}')),
                     const SizedBox(height: 8),
                     Text(

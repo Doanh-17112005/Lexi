@@ -70,6 +70,7 @@ class ProfileHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
     final accent = AppColorRoles.primary(isDark);
     return Consumer<LevelProvider>(
       builder: (context, levelProvider, child) {
@@ -89,25 +90,28 @@ class ProfileHeader extends StatelessWidget {
                     width: double.infinity,
                     padding: const EdgeInsets.all(24),
                     decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          (isDark ? accent : AppColors.primary).withValues(
-                            alpha: 0.15,
-                          ),
-                          (isDark ? accent : AppColors.primary).withValues(
-                            alpha: 0.1,
-                          ),
-                          AppColors.surfaceLight.withValues(alpha: 0.05),
-                        ],
-                      ),
+                      color: u.isChristmasWinter ? u.frostedSurface : null,
+                      gradient: u.isChristmasWinter
+                          ? null
+                          : LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                (isDark ? accent : AppColors.primary)
+                                    .withValues(alpha: 0.15),
+                                (isDark ? accent : AppColors.primary)
+                                    .withValues(alpha: 0.1),
+                                AppColors.surfaceLight.withValues(alpha: 0.05),
+                              ],
+                            ),
                       borderRadius: BorderRadius.circular(24),
                       border: Border.all(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.surface.withValues(alpha: 0.2),
-                        width: 1.5,
+                        color: u.isChristmasWinter
+                            ? u.borderSubtle
+                            : Theme.of(
+                                context,
+                              ).colorScheme.surface.withValues(alpha: 0.2),
+                        width: u.isChristmasWinter ? 1.2 : 1.5,
                       ),
                       boxShadow: [
                         BoxShadow(
@@ -231,8 +235,10 @@ class ProfileHeader extends StatelessWidget {
                         if (user?.email != null)
                           Text(
                             user.email,
-                            style: const TextStyle(
-                              color: AppColors.grey600,
+                            style: TextStyle(
+                              color: u.isChristmasWinter
+                                  ? u.textSecondary
+                                  : AppColorRoles.textSecondary(isDark),
                               fontSize: 13,
                             ),
                           ),
@@ -467,8 +473,10 @@ class ProfileHeader extends StatelessWidget {
                         // Member Since
                         Text(
                           formatMemberSince(context, user?.createdAt),
-                          style: const TextStyle(
-                            color: AppColors.grey600,
+                          style: TextStyle(
+                            color: u.isChristmasWinter
+                                ? u.textSecondary
+                                : AppColorRoles.textSecondary(isDark),
                             fontSize: 12,
                           ),
                         ),

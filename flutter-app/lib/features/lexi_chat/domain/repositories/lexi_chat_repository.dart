@@ -57,3 +57,34 @@ abstract class LexiChatRepository {
     String? storyContext,
   });
 }
+
+/// Optional extension interface for repositories supporting explicit Lexi modes
+/// without breaking existing test mocks that implement [LexiChatRepository].
+abstract class LexiModeAwareRepository {
+  Future<LexiMessage> sendMessageInMode({
+    required String userId,
+    required String sessionId,
+    required String message,
+    String inputType = 'text',
+    String? audioBase64,
+    bool enableTts = true,
+    String learnerLevel = 'B1',
+    String nativeLanguage = 'vi',
+    String? storyContext,
+    String? idempotencyKey,
+    String mode = 'smart_auto',
+  });
+
+  Stream<LexiStreamEvent> sendMessageStreamInMode({
+    required String userId,
+    required String sessionId,
+    required String message,
+    String inputType = 'text',
+    String? audioBase64,
+    bool enableTts = true,
+    String learnerLevel = 'B1',
+    String nativeLanguage = 'vi',
+    String? storyContext,
+    String mode = 'smart_auto',
+  });
+}

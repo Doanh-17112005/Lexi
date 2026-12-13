@@ -108,12 +108,22 @@ class EmbeddingServiceV3:
 
                 # embed_content takes `content` (singular) per call.
                 # Batch by calling once per text then stacking.
+                embed_model = os.getenv(
+                    "GEMINI_EMBEDDING_MODEL", "models/gemini-embedding-001"
+                ).strip() or "models/gemini-embedding-001"
                 rows: list[list[float]] = []
                 for text in texts:
-                    response = genai.embed_content(
-                        model="models/text-embedding-004",
-                        content=text,
-                    )
+                    try:
+                        response = genai.embed_content(
+                            model=embed_model,
+                            content=text,
+                            output_dimensionality=self._fallback_dim,
+                        )
+                    except TypeError:
+                        response = genai.embed_content(
+                            model=embed_model,
+                            content=text,
+                        )
                     emb = (
                         response.get("embedding")
                         if isinstance(response, dict)

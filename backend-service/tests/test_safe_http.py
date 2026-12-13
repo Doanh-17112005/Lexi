@@ -32,6 +32,12 @@ def test_resolve_pinned_ip_returns_public_address():
         assert resolve_pinned_ip("example.com") == "93.184.216.34"
 
 
+def test_resolve_pinned_ip_prefers_ipv4_when_ipv6_is_first():
+    mixed = _addrinfo("2610:28:3090:3000:0:bad:cafe:47") + _addrinfo("152.19.134.47")
+    with patch("socket.getaddrinfo", return_value=mixed):
+        assert resolve_pinned_ip("www.gutenberg.org") == "152.19.134.47"
+
+
 def test_resolve_pinned_ip_rejects_private_address():
     with patch("socket.getaddrinfo", return_value=_addrinfo("10.0.0.5")):
         with pytest.raises(ValueError):

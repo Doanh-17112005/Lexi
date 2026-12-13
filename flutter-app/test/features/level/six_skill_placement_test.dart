@@ -184,6 +184,7 @@ void main() {
 
     expect(ds.startCalls, 1);
     expect(find.text('LISTENING'), findsOneWidget);
+    expect(find.byKey(const Key('placement-speaking-record-button')), findsNothing);
     await tester.tap(find.text('Xem lời thoại'));
     await tester.pumpAndSettle();
     expect(find.text('Go to Platform 6.'), findsOneWidget);
@@ -196,6 +197,15 @@ void main() {
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
     expect(find.text('SPEAKING'), findsOneWidget);
+    expect(find.byKey(const Key('placement-speaking-record-button')), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextField),
+      'Temporary draft text',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('placement-speaking-clear-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Temporary draft text'), findsNothing);
     await tester.enterText(
       find.byType(TextField),
       'I practice English listening and speaking every morning because it helps my fluency.',
@@ -207,6 +217,7 @@ void main() {
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
     expect(find.text('WRITING'), findsOneWidget);
+    expect(find.byKey(const Key('placement-speaking-record-button')), findsNothing);
     await tester.enterText(
       find.byType(TextField),
       'My English learning goal is to improve my writing and grammar through weekly practice.',

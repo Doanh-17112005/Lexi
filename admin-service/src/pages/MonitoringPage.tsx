@@ -30,6 +30,7 @@ import {
   type MonitoringDashboard,
 } from "../lib/aiApi";
 import { useI18n } from "../lib/i18n";
+import { useAuth } from "../components/AuthProvider";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -155,6 +156,8 @@ const REFRESH_MS = 30_000;
 
 export const MonitoringPage = () => {
   const { t } = useI18n();
+  const { role } = useAuth();
+  const canReadAiMonitoring = role === "super_admin";
 
   const [system, setSystem] = useState<SystemMetrics | null>(null);
   const [services, setServices] = useState<ServicesHealth | null>(null);
@@ -174,7 +177,7 @@ export const MonitoringPage = () => {
         getServicesHealth(),
         getDbStats(),
         getRequestStats(),
-        getMonitoringDashboard(),
+        canReadAiMonitoring ? getMonitoringDashboard() : Promise.resolve(null),
       ]);
 
       const sysVal = sys.status === "fulfilled" ? sys.value : null;
@@ -206,7 +209,7 @@ export const MonitoringPage = () => {
     } catch {
       setLoadState("error");
     }
-  }, []);
+  }, [canReadAiMonitoring]);
 
   useEffect(() => {
     fetchAll();
@@ -477,7 +480,11 @@ export const MonitoringPage = () => {
           </div>
           {aiDash?.health?.warnings && aiDash.health.warnings.length > 0 && (
             <div className="monitor-warning">
-              <AlertTriangle size={15} aria-hidden="true" /> {aiDash.health.warnings.join(" • ")}
+              <AlertTriangle size={15} aria-hidden="true" />{" "}
+              {aiDash.health.warnings
+                .map((w) => (typeof w === "string" ? w : w.message))
+                .filter(Boolean)
+                .join(" • ")}
             </div>
           )}
         </div>

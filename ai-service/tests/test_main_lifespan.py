@@ -148,6 +148,9 @@ async def test_health_reflects_kg_readiness(monkeypatch, kg_error, expected_stat
     assert getattr(response, "status_code", 200) == expected_status
     if not kg_error:
         kg.assert_runtime_namespace.assert_awaited_once()
+        assert response["services"]["knowledge_graph"] == "connected"
+        assert response["services"]["mongodb"] in {"connected", "disconnected"}
+        assert response["services"]["redis"] in {"connected", "disconnected"}
 
 
 # ---------------------------------------------------------------------------
@@ -268,3 +271,27 @@ def test_mongo_remains_the_one_fatal_dependency():
     ]
 
     assert "raise" in connect_block
+
+
+@pytest.mark.asyncio
+async def test_health_reports_disconnected_when_mongodb_not_connected(monkeypatch):
+    _install_sentry_stub(monkeypatch)
+    ai_main = importlib.import_module("api.main")
+    import api.services.orchestrator as orchestrator_module
+
+    kg = MagicMock()
+    kg.assert_runtime_namespace = AsyncMock()
+    orchestrator = MagicMock(_kg=kg)
+    orchestrator.is_healthy.return_value = True
+    monkeypatch.setattr(
+        orchestrator_module,
+        "get_orchestrator",
+        AsyncMock(return_value=orchestrator),
+    )
+    monkeypatch.setattr(ai_main.mongodb_manager, "_client", None)
+    monkeypatch.setattr(ai_main.mongodb_manager, "_db", None)
+
+    response = await ai_main.health_check()
+
+    assert getattr(response, "status_code", 200) == 200
+    assert response["services"]["mongodb"] == "disconnected"

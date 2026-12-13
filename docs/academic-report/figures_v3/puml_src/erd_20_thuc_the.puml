@@ -1,0 +1,209 @@
+@startuml
+
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam classAttributeIconSize 0
+skinparam roundcorner 6
+
+top to bottom direction
+skinparam linetype ortho
+skinparam nodesep 20
+skinparam ranksep 30
+hide circle
+
+entity "roles" as roles {
+  * id : UUID <<PK>>
+  --
+  * slug : VARCHAR(50) <<UQ>>
+  level : INT
+}
+entity "users" as users {
+  * id : UUID <<PK>>
+  --
+  * email : VARCHAR(255) <<UQ>>
+  * username : VARCHAR(100) <<UQ>>
+  level : VARCHAR(20)
+  total_xp : INT
+  rank : VARCHAR(20)
+  role_id : UUID <<FK>>
+}
+entity "audit_logs" as audit_logs {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK>>
+  action : VARCHAR(50)
+  resource_type : VARCHAR(50)
+}
+
+entity "user_proficiency_profiles" as upp {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK,UQ>>
+  assessed_level : VARCHAR(5)
+  overall_score : FLOAT
+}
+entity "user_skill_scores" as uss {
+  * id : UUID <<PK>>
+  --
+  profile_id : UUID <<FK>>
+  skill : SkillType
+  score : FLOAT
+  score_7d_ago : FLOAT
+}
+entity "user_wallets" as uw {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK,UQ>>
+  gems : INT
+  total_gems_earned : INT
+}
+entity "wallet_transactions" as wt {
+  * id : UUID <<PK>>
+  --
+  wallet_id : UUID <<FK>>
+  user_id : UUID <<FK>>
+  transaction_type : VARCHAR(50)
+  amount : INT
+}
+
+entity "courses" as courses {
+  * id : UUID <<PK>>
+  --
+  title : VARCHAR(255)
+  level : VARCHAR(20)
+  total_lessons : INT
+  is_published : BOOL
+}
+entity "units" as units {
+  * id : UUID <<PK>>
+  --
+  course_id : UUID <<FK>>
+  title : VARCHAR(255)
+  order_index : INT
+}
+entity "lessons" as lessons {
+  * id : UUID <<PK>>
+  --
+  course_id : UUID <<FK>>
+  unit_id : UUID <<FK>>
+  prerequisites : UUID[]
+  xp_reward : INT
+}
+entity "lesson_completions" as lc {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK>>
+  lesson_id : UUID <<FK>>
+  is_passed : BOOL
+  best_score : INT
+}
+
+entity "vocabulary_items" as vi {
+  * id : UUID <<PK>>
+  --
+  word : VARCHAR(255)
+  part_of_speech : ENUM
+  difficulty_level : ENUM
+  translation : JSONB
+}
+entity "user_vocabulary" as uv {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK>>
+  vocabulary_id : UUID <<FK>>
+  status : ENUM
+  fsrs_stability : FLOAT
+  next_review_date : TIMESTAMP
+}
+entity "content_bank_items" as cbi {
+  * id : UUID <<PK>>
+  --
+  slug : VARCHAR(160) <<UQ>>
+  skill : VARCHAR(32)
+  cefr_level : VARCHAR(2)
+  qa_status : VARCHAR(32)
+  publication_status : VARCHAR(32)
+}
+entity "content_bank_audit_logs" as cbal {
+  * id : UUID <<PK>>
+  --
+  content_item_id : UUID <<FK>>
+  actor_id : UUID
+  action : VARCHAR(32)
+}
+
+entity "game_sessions" as gs {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK>>
+  game_type : VARCHAR(50)
+  round_completion_key : VARCHAR(128)
+  xp_earned : INT
+}
+entity "mistake_notebook_entries" as mne {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK>>
+  source_type : VARCHAR(80)
+  question_hash : VARCHAR(64)
+  skill : VARCHAR(80)
+  status : VARCHAR(20)
+}
+entity "xp_transactions" as xpt {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK>>
+  amount : INT
+  source : VARCHAR(50)
+}
+entity "streaks" as streaks {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK,UQ>>
+  current_streak : INT
+  longest_streak : INT
+  freeze_count : INT
+}
+entity "daily_activities" as da {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK>>
+  activity_date : DATE
+  xp_earned : INT
+  vocabulary_reviewed : INT
+}
+
+roles ||--o{ users
+users ||--o{ audit_logs
+users ||--o| upp
+upp ||--o{ uss
+users ||--o| uw
+uw ||--o{ wt
+users ||--o{ wt
+courses ||--o{ units
+courses ||--o{ lessons
+units ||--o{ lessons
+users ||--o{ lc
+lessons ||--o{ lc
+vi ||--o{ uv
+users ||--o{ uv
+cbi ||--o{ cbal
+users ||--o{ gs
+users ||--o{ mne
+users ||--o{ xpt
+users ||--o| streaks
+users ||--o{ da
+
+' Enforce balanced grid rows vertically so width matches A4 cleanly
+uss -[hidden]down-> courses
+wt -[hidden]down-> units
+audit_logs -[hidden]down-> cbi
+lc -[hidden]down-> vi
+cbal -[hidden]down-> mne
+uv -[hidden]down-> xpt
+units -[hidden]down-> gs
+gs -[hidden]down-> da
+@enduml

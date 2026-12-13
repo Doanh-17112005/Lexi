@@ -8,6 +8,9 @@ import 'package:lexilingo_app/features/vocabulary/vocabulary_di.dart'
 /// they're independently mounted, but there is exactly one place that knows
 /// how to read `due_for_review` out of the stats response.
 Future<int?> fetchDueVocabularyCount() async {
+  if (!vocab_di.getIt.isRegistered<VocabularyRepository>()) {
+    return null;
+  }
   final result = await vocab_di
       .getIt<VocabularyRepository>()
       .getVocabularyStats();

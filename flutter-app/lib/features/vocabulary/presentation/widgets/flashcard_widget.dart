@@ -91,7 +91,7 @@ class _FlashcardWidgetState extends State<FlashcardWidget>
 
   Widget _buildCardFront() {
     final vocabulary = widget.card.vocabularyItem;
-    final hasGeneralTag = vocabulary.tags?.contains('general') ?? false;
+    final isAudioOnly = vocabulary.tags?.contains('audio_only') ?? false;
 
     return Container(
       width: double.infinity,
@@ -117,7 +117,7 @@ class _FlashcardWidgetState extends State<FlashcardWidget>
 
           const SizedBox(height: 24),
 
-          if (hasGeneralTag) ...[
+          if (isAudioOnly) ...[
             // Hidden word placeholder for audio questions
             Expanded(
               child: Center(
@@ -237,7 +237,7 @@ class _FlashcardWidgetState extends State<FlashcardWidget>
   Widget _buildCardBack() {
     final vocabulary = widget.card.vocabularyItem;
     final examples = vocabulary.examples;
-    final hasGeneralTag = vocabulary.tags?.contains('general') ?? false;
+    final isAudioOnly = vocabulary.tags?.contains('audio_only') ?? false;
 
     return Container(
       width: double.infinity,
@@ -260,7 +260,7 @@ class _FlashcardWidgetState extends State<FlashcardWidget>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (hasGeneralTag) ...[
+            if (isAudioOnly) ...[
               Center(
                 child: Column(
                   children: [
@@ -406,6 +406,84 @@ class _FlashcardWidgetState extends State<FlashcardWidget>
                       ),
                     ),
                   ),
+            ],
+
+            if (vocabulary.senses.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              Text(
+                'vocabulary.sensesLabel'.tr(),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              ...vocabulary.senses.take(3).map(
+                    (s) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        '• [${s['pos'] ?? ''}] ${s['en'] ?? ''} — ${s['vi'] ?? ''}',
+                        style: const TextStyle(fontSize: 13.5, height: 1.4),
+                      ),
+                    ),
+                  ),
+            ],
+
+            if (vocabulary.collocations.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                'vocabulary.collocationsLabel'.tr(),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: vocabulary.collocations
+                    .take(5)
+                    .map(
+                      (c) => Chip(
+                        label: Text(c, style: const TextStyle(fontSize: 12)),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
+
+            if (vocabulary.synonyms.isNotEmpty ||
+                vocabulary.antonyms.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              if (vocabulary.synonyms.isNotEmpty)
+                Text(
+                  '${'vocabulary.synonymsLabel'.tr()}: ${vocabulary.synonyms.join(', ')}',
+                  style: const TextStyle(fontSize: 13.5),
+                ),
+              if (vocabulary.antonyms.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '${'vocabulary.antonymsLabel'.tr()}: ${vocabulary.antonyms.join(', ')}',
+                    style: const TextStyle(fontSize: 13.5),
+                  ),
+                ),
+            ],
+
+            if (vocabulary.memoryTip != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                '${'vocabulary.memoryTipLabel'.tr()}: ${vocabulary.memoryTip!}',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontStyle: FontStyle.italic,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
             ],
 
             const SizedBox(height: 24),

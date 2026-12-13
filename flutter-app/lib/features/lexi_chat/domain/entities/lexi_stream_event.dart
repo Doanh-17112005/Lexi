@@ -30,6 +30,9 @@ class LexiStreamDone extends LexiStreamEvent {
   final Map<String, dynamic>? scores;
   final String? audioBase64;
   final String? storyContext;
+  final String? mode;
+  final String? resolvedMode;
+  final String? detectedIntent;
   final Map<String, dynamic> metadata;
 
   const LexiStreamDone({
@@ -44,6 +47,9 @@ class LexiStreamDone extends LexiStreamEvent {
     this.scores,
     this.audioBase64,
     this.storyContext,
+    this.mode,
+    this.resolvedMode,
+    this.detectedIntent,
     required this.metadata,
   });
 }

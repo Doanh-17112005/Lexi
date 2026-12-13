@@ -151,20 +151,20 @@ export const SuperAdminDashboard = () => {
           <SectionHeader title={t.superDashboard.aiModels} description={t.superDashboard.aiModelsDesc} />
           <div className="mini-list">
             <div>
-              <div className="mini-title">Gemini 2.0 Flash</div>
-              <div className="mini-desc">Chat, Grammar, Topic • Cloud API</div>
+              <div className="mini-title">Google Gemini</div>
+              <div className="mini-desc">Chat, Grammar, Topics • Cloud API</div>
             </div>
             <div>
-              <div className="mini-title">Whisper Base</div>
-              <div className="mini-desc">Speech-to-Text • Local CPU</div>
+              <div className="mini-title">TRACE-CAG + KuzuDB</div>
+              <div className="mini-desc">Knowledge Graph • Hybrid Retrieval</div>
             </div>
             <div>
-              <div className="mini-title">Piper TTS</div>
-              <div className="mini-desc">Text-to-Speech • en_US-lessac</div>
+              <div className="mini-title">TTS Service</div>
+              <div className="mini-desc">Text-to-Speech • gTTS / Piper Fallback</div>
             </div>
             <div>
-              <div className="mini-title">TRACECAG</div>
-              <div className="mini-desc">Knowledge Graph • Custom Pipeline</div>
+              <div className="mini-title">STT Service</div>
+              <div className="mini-desc">Faster-Whisper • Flag-Gated</div>
             </div>
           </div>
         </div>

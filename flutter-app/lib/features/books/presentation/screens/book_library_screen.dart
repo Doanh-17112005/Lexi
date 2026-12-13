@@ -1,6 +1,8 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:lexilingo_app/core/widgets/illustrated/lexi_illustrated_widgets.dart';
 import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/theme/app_theme.dart';
@@ -69,15 +71,25 @@ class _BookLibraryScreenState extends State<BookLibraryScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight),
       appBar: AppBar(
-        title: Text(
-          'books.library'.tr(),
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (u.isChristmasWinter) ...[
+              Icon(Icons.ac_unit_rounded, size: 18, color: u.teal),
+              const SizedBox(width: 8),
+            ],
+            Text(
+              'books.library'.tr(),
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
+            ),
+          ],
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -292,31 +304,228 @@ class _BookLibraryScreenState extends State<BookLibraryScreen> {
           );
         }
 
-        return RefreshIndicator(
-          onRefresh: () => provider.loadRecommendedBooks(),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              // Saved books section
-              if (provider.savedBooks.isNotEmpty) ...[
-                _buildSavedSection(context, provider, isDark),
-                const SizedBox(height: 20),
-              ],
+        final seenIds = <String>{};
+        final loadedBooks = <Book>[];
+        final activeLevels = <String>[];
+        for (final level in _cefrLevels) {
+          final levelBooks = provider.booksForLevel(level);
+          if (levelBooks.isNotEmpty) {
+            activeLevels.add(level);
+            for (final book in levelBooks) {
+              if (seenIds.add(book.id)) {
+                loadedBooks.add(book);
+              }
+            }
+          }
+        }
 
-              // Topic / genre filter chips
-              _buildTopicFilterRow(context, provider, isDark),
-              const SizedBox(height: 20),
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1180),
+            child: RefreshIndicator(
+              onRefresh: () => provider.loadRecommendedBooks(),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  _buildLibraryShowcaseBanner(
+                    context,
+                    provider,
+                    loadedBooks,
+                    activeLevels,
+                  ),
+                  const SizedBox(height: 20),
 
-              // Sections by CEFR level
-              ..._cefrLevels.map(
-                (level) => _buildLevelSection(context, level, provider, isDark),
+                  // Saved books section
+                  if (provider.savedBooks.isNotEmpty) ...[
+                    _buildSavedSection(context, provider, isDark),
+                    const SizedBox(height: 20),
+                  ],
+
+                  // Topic / genre filter chips
+                  _buildTopicFilterRow(context, provider, isDark),
+                  const SizedBox(height: 20),
+
+                  if (loadedBooks.isEmpty && provider.selectedTopic != null)
+                    _buildFilteredEmptyState(context, provider)
+                  else
+                    // Sections by CEFR level
+                    ..._cefrLevels.map(
+                      (level) =>
+                          _buildLevelSection(context, level, provider, isDark),
+                    ),
+
+                  const SizedBox(height: 32),
+                ],
               ),
-
-              const SizedBox(height: 32),
-            ],
+            ),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildLibraryShowcaseBanner(
+    BuildContext context,
+    BookProvider provider,
+    List<Book> loadedBooks,
+    List<String> activeLevels,
+  ) {
+    final u = context.universe;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final activeTopic = provider.selectedTopic;
+    final savedCount = provider.savedBooks.length;
+
+    final String description;
+    if (loadedBooks.isNotEmpty && activeTopic != null) {
+      description = isVi
+          ? 'Đang lọc theo chủ đề $activeTopic (${loadedBooks.length} sách). Chọn sách bất kỳ để đọc và làm bài kiểm tra chương.'
+          : 'Filtered by $activeTopic (${loadedBooks.length} books). Open any book to read and take chapter quizzes.';
+    } else if (loadedBooks.isNotEmpty) {
+      description = isVi
+          ? 'Khám phá ${loadedBooks.length} đầu sách phân cấp CEFR với đánh dấu trang và bài kiểm tra đọc hiểu.'
+          : 'Explore ${loadedBooks.length} CEFR-graded books with saved bookmarks and chapter comprehension quizzes.';
+    } else {
+      description = isVi
+          ? 'Khám phá kho sách phân cấp A1–C2 theo chủ đề yêu thích, lưu sách hay và luyện đọc hiểu.'
+          : 'Browse graded A1–C2 books by genre, save favorites, and practice reading comprehension.';
+    }
+
+    final levelRange = activeLevels.isEmpty
+        ? 'A1–C2'
+        : activeLevels.length == 1
+        ? activeLevels.first
+        : '${activeLevels.first}–${activeLevels.last}';
+
+    final Book? quickOpenBook = provider.savedBooks.isNotEmpty
+        ? provider.savedBooks.first
+        : loadedBooks.isNotEmpty
+        ? loadedBooks.first
+        : null;
+
+    final ctaLabel = provider.savedBooks.isNotEmpty
+        ? (isVi ? 'Đọc tiếp' : 'Continue reading')
+        : quickOpenBook != null
+        ? (isVi ? 'Mở sách ngay' : 'Open book')
+        : (isVi ? 'Tìm sách' : 'Search books');
+
+    final banner = LexiIllustratedBanner(
+      scene: LexiIllustrationSceneType.booksLibrary,
+      badgeLabel: activeTopic ?? 'books.library'.tr(),
+      badgeIcon: Icons.auto_stories_rounded,
+      title: isVi ? 'Thư viện đọc theo trình độ CEFR' : 'Graded Reading Library',
+      description: description,
+      ctaLabel: ctaLabel,
+      onTap: () {
+        if (quickOpenBook != null) {
+          _openBook(context, quickOpenBook);
+          return;
+        }
+        setState(() => _isSearchMode = true);
+      },
+      cues: [
+        LexiIllustrationCue(
+          label: activeTopic ?? levelRange,
+          icon: Icons.menu_book_rounded,
+          tone: LexiCueTone.violet,
+          alignment: Alignment.topLeft,
+        ),
+        LexiIllustrationCue(
+          label: savedCount > 0
+              ? '$savedCount ${isVi ? 'đã lưu' : 'saved'}'
+              : (isVi ? 'Đọc & Quiz' : 'Read & Quiz'),
+          icon: savedCount > 0
+              ? Icons.favorite_rounded
+              : Icons.quiz_outlined,
+          tone: LexiCueTone.amber,
+          alignment: Alignment.bottomRight,
+        ),
+      ],
+      metrics: [
+        if (loadedBooks.isNotEmpty)
+          _CatalogStatChip(
+            icon: Icons.library_books_rounded,
+            label: '${loadedBooks.length} ${isVi ? 'sách' : 'books'}',
+            accentColor: u.violetText,
+          ),
+        _CatalogStatChip(
+          icon: Icons.stairs_rounded,
+          label: levelRange,
+          accentColor: u.tealText,
+        ),
+        if (savedCount > 0)
+          _CatalogStatChip(
+            icon: Icons.favorite_rounded,
+            label: '$savedCount ${isVi ? 'đã lưu' : 'saved'}',
+            accentColor: u.coralText,
+          )
+        else if (loadedBooks.isEmpty)
+          _CatalogStatChip(
+            icon: Icons.category_outlined,
+            label: '${BookProvider.kTopics.length} ${isVi ? 'chủ đề' : 'genres'}',
+            accentColor: u.amberText,
+          ),
+      ],
+    );
+
+    if (!u.isChristmasWinter) return banner;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        WinterHeroCard(
+          badgeLabel: isVi ? 'Góc đọc mùa đông' : 'Winter Reading Corner',
+          title: isVi
+              ? 'Đọc sách ấm áp cùng Lexi'
+              : 'Cozy Winter Reading with Lexi',
+          subtitle: isVi
+              ? 'Khám phá truyện phân cấp CEFR, lưu dấu trang và ôn từ vựng qua quiz.'
+              : 'Cozy up with CEFR-graded stories, bookmarks, and chapter quizzes.',
+          leading: const OtterMascotWidget(
+            expression: OtterExpression.happy,
+            santaCostume: true,
+            size: 54,
+          ),
+          padding: const EdgeInsets.all(16),
+        ),
+        const SizedBox(height: 12),
+        banner,
+      ],
+    );
+  }
+
+  Widget _buildFilteredEmptyState(BuildContext context, BookProvider provider) {
+    final u = context.universe;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final topic = provider.selectedTopic ?? '';
+    if (u.isChristmasWinter) {
+      return WinterEmptyState(
+        title: isVi
+            ? 'Chưa có sách thuộc chủ đề $topic'
+            : 'No books loaded for $topic',
+        description: isVi
+            ? 'Chuyển về tất cả chủ đề để xem đầy đủ danh mục sách phân cấp CEFR hiện có.'
+            : 'Reset the genre filter to view all available CEFR-graded books.',
+        actionLabel: isVi ? 'Xem tất cả sách' : 'Show all genres',
+        actionIcon: Icons.filter_alt_off_rounded,
+        onAction: () => provider.setTopicFilter(null),
+        mascotExpression: OtterExpression.encouraging,
+        santaCostume: true,
+      );
+    }
+    return LexiIllustratedCard(
+      scene: LexiIllustrationSceneType.emptyOrbit,
+      badgeLabel: topic,
+      badgeIcon: Icons.filter_alt_off_rounded,
+      title: isVi
+          ? 'Chưa có sách thuộc chủ đề $topic'
+          : 'No books loaded for $topic',
+      description: isVi
+          ? 'Chuyển về tất cả chủ đề để xem đầy đủ danh mục sách phân cấp CEFR hiện có.'
+          : 'Reset the genre filter to view all available CEFR-graded books.',
+      ctaLabel: isVi ? 'Xem tất cả sách' : 'Show all genres',
+      compact: true,
+      onTap: () => provider.setTopicFilter(null),
     );
   }
 
@@ -360,7 +569,7 @@ class _BookLibraryScreenState extends State<BookLibraryScreen> {
         ),
         const SizedBox(height: 10),
         SizedBox(
-          height: 200,
+          height: 264,
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
             itemCount: provider.savedBooks.length,
@@ -534,5 +743,49 @@ class _BookLibraryScreenState extends State<BookLibraryScreen> {
       'C2': 'Proficiency',
     };
     return map[level] ?? level;
+  }
+}
+
+class _CatalogStatChip extends StatelessWidget {
+  const _CatalogStatChip({
+    required this.icon,
+    required this.label,
+    required this.accentColor,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = context.universe;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: u.surfaceAlt,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: u.borderSubtle),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13.5, color: accentColor),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: u.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

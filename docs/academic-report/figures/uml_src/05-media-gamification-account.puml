@@ -1,0 +1,71 @@
+﻿@startuml
+skinparam dpi 180
+left to right direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+
+actor "Guest" as Guest
+actor "Learner" as Learner
+
+Guest <|-- Learner
+
+actor "YouTube / News / Podcast / Gutendex" as ContentAPI <<External>>
+actor "Cloud LLM Providers" as CloudLLM <<External>>
+actor "RevenueCat Billing" as RevenueCat <<External>>
+actor "Firebase FCM" as Firebase <<External>>
+
+rectangle "Nhóm 5, 6, 7: Đa phương tiện, Gamification, Cộng đồng và Hồ sơ" {
+  package "5. Đa phương tiện" {
+    usecase "UC26: Học qua Video YouTube kèm phụ đề" as UC26
+    usecase "UC27: Đọc Tin tức CEFR và làm Quiz" as UC27
+    usecase "UC28: Nghe Podcast và xem Transcript" as UC28
+    usecase "UC29: Đọc Sách cổ điển và làm Quiz" as UC29
+  }
+  package "6. Gamification và Cộng đồng" {
+    usecase "UC30: Tích lũy XP, Streak và Daily Challenges" as UC30
+    usecase "UC31: Mở khóa và theo dõi Thành tựu" as UC31
+    usecase "UC32: Mua vật phẩm Cửa hàng và Ví Gems" as UC32
+    usecase "UC33: Bảng xếp hạng League, Social và Referral" as UC33
+    usecase "UC34: Chia sẻ vị trí và tìm người học lân cận\n[Chưa hoàn thành UI Web]" as UC34
+    usecase "UC35: Gói Premium và thanh toán nâng cấp\n[Khóa thanh toán trên Web]" as UC35
+    usecase "UC53: Báo cáo tuần Weekly AI Recap\nvà Mini-Quiz 5 câu diệt lỗi" as UC53
+  }
+  package "7. Tài khoản và Thông báo" {
+    usecase "UC36: Quản lý hồ sơ, Theme và Cài đặt" as UC36
+    usecase "UC37: Quản lý thông báo và thiết bị nhận tin" as UC37
+    usecase "UC38: Cấu hình nhắc học FSRS tự động\n[Đang bị khóa - REMINDERS_ENABLED=False]" as UC38
+  }
+}
+
+Guest -- UC26
+Guest -- UC27
+Guest -- UC29
+
+Learner -- UC28
+Learner -- UC30
+Learner -- UC31
+Learner -- UC32
+Learner -- UC33
+Learner -- UC34
+Learner -- UC35
+Learner -- UC36
+Learner -- UC37
+Learner -- UC38
+Learner -- UC53
+
+UC34 .> UC33 : <<extend>>
+UC32 .> UC30 : <<extend>>\n(dùng Streak Freeze / XP Boost)
+UC53 .> UC30 : <<include>>
+
+UC26 -- ContentAPI
+UC26 -- CloudLLM
+UC27 -- ContentAPI
+UC28 -- ContentAPI
+UC29 -- ContentAPI
+UC35 -- RevenueCat
+UC37 -- Firebase
+UC53 -- CloudLLM
+@enduml
+

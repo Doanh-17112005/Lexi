@@ -1,5 +1,5 @@
 """
-Lexi Chat Route — Story-driven conversational AI with the parrot mascot.
+Lexi Chat Route — Story-driven conversational AI with the otter mascot.
 
 Pipeline:
   1. STT (if voice input) → Whisper transcription
@@ -239,6 +239,9 @@ async def lexi_chat(
         native_hint=result.native_hint,
         scores=result.scores,
         story_context=result.story_ctx,
+        mode=result.mode,
+        resolved_mode=result.resolved_mode,
+        detected_intent=result.detected_intent,
         metadata=result.metadata,
     )
 
@@ -647,6 +650,6 @@ async def lexi_health() -> Dict[str, Any]:
     return {
         "status": "ok",
         "service": "lexi-chat",
-        "persona": "lexi-the-parrot",
+        "persona": "lexi-the-otter",
         "capabilities": ["text-chat", "voice-input", "tts-output", "trace-cag-retrieval"],
     }

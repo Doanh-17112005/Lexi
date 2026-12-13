@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/gamification/domain/entities/shop_item.dart';
 import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
 import 'package:lexilingo_app/features/games/presentation/providers/games_provider.dart';
@@ -28,7 +29,22 @@ const _hangmanPowerUps = [
 /// On-screen A-Z keyboard, progressive figure drawing, 3 hint levels,
 /// win/lose animations.
 class HangmanScreen extends StatefulWidget {
-  const HangmanScreen({super.key});
+  final String mode;
+  final String? sourceSessionId;
+  final List<String>? wordIds;
+  final String? level;
+  final String? topic;
+  final String? difficulty;
+
+  const HangmanScreen({
+    super.key,
+    this.mode = 'new',
+    this.sourceSessionId,
+    this.wordIds,
+    this.level,
+    this.topic,
+    this.difficulty,
+  });
 
   @override
   State<HangmanScreen> createState() => _HangmanScreenState();
@@ -40,6 +56,9 @@ class _HangmanScreenState extends State<HangmanScreen>
 
   int _wrongGuesses = 0;
   final Set<String> _guessedLetters = {};
+  final Set<String> _misplacedLetters = {};
+  int? _selectedSlotIndex;
+  String? _positionFeedback;
   bool _gameLoaded = false;
   bool _gameOver = false;
   bool _gameWon = false;
@@ -63,27 +82,84 @@ class _HangmanScreenState extends State<HangmanScreen>
       duration: const Duration(seconds: 3),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<GamesProvider>().loadHangman().then((_) {
-        if (mounted) {
-          final game = context.read<GamesProvider>().hangman;
-          if (game != null) {
-            final feedback = context
-                .read<GamesProvider>()
-                .sessionAnswers[game.wordId];
-            setState(() {
-              _gameLoaded = true;
-              if (feedback != null) {
-                _gameOver = true;
-                _gameWon = feedback.isCorrect;
-                _answerFinalized = true;
-                _answerExplanation = feedback.explanation;
-                _guessedLetters.addAll(_wordLetters(game));
-              }
-            });
-          }
+      _loadGame();
+    });
+  }
+
+  Future<void> _loadGame({
+    String? overrideLevel,
+    String? overrideDifficulty,
+    String? overrideTopic,
+    String? overrideMode,
+  }) async {
+    await context.read<GamesProvider>().loadHangman(
+      mode: overrideMode ?? widget.mode,
+      sourceSessionId: overrideMode == 'new' ? null : widget.sourceSessionId,
+      wordIds: overrideMode == 'new' ? null : widget.wordIds,
+      level: overrideLevel ?? widget.level,
+      topic: overrideTopic ?? widget.topic,
+      difficulty: overrideDifficulty ?? widget.difficulty,
+      forceNew:
+          overrideLevel != null ||
+          overrideDifficulty != null ||
+          overrideTopic != null ||
+          overrideMode != null,
+    );
+    if (!mounted) return;
+    final provider = context.read<GamesProvider>();
+    final game = provider.hangman;
+    if (game != null) {
+      final feedback = provider.sessionAnswers[game.wordId];
+      setState(() {
+        _gameLoaded = true;
+        if (feedback != null) {
+          _gameOver = true;
+          _gameWon = feedback.isCorrect;
+          _answerFinalized = true;
+          _answerExplanation = feedback.explanation;
+          _guessedLetters.addAll(_wordLetters(game));
         }
       });
+    }
+  }
+
+  Future<void> _switchMode() async {
+    if (_isFinishing) return;
+    final provider = context.read<GamesProvider>();
+    final selection = await showGameModeSwitcherSheet(
+      context,
+      gameType: GameType.hangman,
+      currentLevel: provider.selectedLevel,
+      currentDifficulty: provider.selectedDifficulty,
+      currentTopic: provider.selectedTopic ?? widget.topic,
+    );
+    if (selection == null || !mounted) return;
+    setState(() {
+      _wrongGuesses = 0;
+      _guessedLetters.clear();
+      _misplacedLetters.clear();
+      _selectedSlotIndex = null;
+      _positionFeedback = null;
+      _gameLoaded = false;
+      _gameOver = false;
+      _gameWon = false;
+      _hint1Used = false;
+      _hint2Used = false;
+      _hint3Used = false;
+      _revealedHint = null;
+      _translationReveal = null;
+      _answerFinalized = false;
+      _answerSaveError = null;
+      _answerExplanation = null;
+      _shieldActive = false;
+      _extraLives = 0;
     });
+    await _loadGame(
+      overrideLevel: selection.level,
+      overrideDifficulty: selection.difficulty,
+      overrideTopic: selection.topic,
+      overrideMode: 'new',
+    );
   }
 
   @override
@@ -94,6 +170,125 @@ class _HangmanScreenState extends State<HangmanScreen>
 
   List<String> _wordLetters(HangmanGame game) =>
       game.word.toUpperCase().split('');
+
+  static const Map<String, String> _topicLabelsVi = {
+    'daily': 'Đời sống hằng ngày',
+    'general': 'Tổng quát',
+    'travel': 'Du lịch',
+    'business': 'Công việc',
+    'science': 'Khoa học',
+    'technology': 'Công nghệ',
+    'nature': 'Thiên nhiên',
+    'education': 'Giáo dục',
+    'health': 'Sức khỏe',
+    'history': 'Lịch sử',
+    'people': 'Con người',
+    'society': 'Xã hội',
+    'adjectives': 'Tính từ',
+    'verbs': 'Động từ',
+  };
+
+  static const Map<String, String> _topicLabelsEn = {
+    'daily': 'Daily Life',
+    'general': 'General',
+    'travel': 'Travel',
+    'business': 'Business',
+    'science': 'Science',
+    'technology': 'Technology',
+    'nature': 'Nature',
+    'education': 'Education',
+    'health': 'Health',
+    'history': 'History',
+    'people': 'People',
+    'society': 'Society',
+    'adjectives': 'Adjectives',
+    'verbs': 'Verbs',
+  };
+
+  static const Map<String, String> _posLabelsVi = {
+    'noun': 'Danh từ',
+    'verb': 'Động từ',
+    'adjective': 'Tính từ',
+    'adj': 'Tính từ',
+    'adverb': 'Trạng từ',
+    'adv': 'Trạng từ',
+    'preposition': 'Giới từ',
+    'prep': 'Giới từ',
+    'pronoun': 'Đại từ',
+    'conjunction': 'Liên từ',
+    'interjection': 'Thán từ',
+    'determiner': 'Hạn định từ',
+  };
+
+  String _localizedCategoryLabel(String category, bool isVi) {
+    final trimmed = category.trim();
+    if (trimmed.isEmpty) return 'hangman.defaultCategory'.tr();
+    final key = trimmed.toLowerCase();
+    final map = isVi ? _topicLabelsVi : _topicLabelsEn;
+    return map[key] ?? trimmed;
+  }
+
+  String? _maskWordInExample(String? exampleSentence, String word) {
+    final ex = (exampleSentence ?? '').trim();
+    final w = word.trim();
+    if (ex.isEmpty || w.isEmpty) return null;
+    final escaped = RegExp.escape(w);
+    final stems = <String>[escaped];
+    if (w.toLowerCase().endsWith('y') && w.length >= 3) {
+      stems.add('${RegExp.escape(w.substring(0, w.length - 1))}(?:ies|ied|ier|iest)');
+    }
+    final pattern = RegExp(
+      '\\b(?:${stems.join('|')})(?:s|es|ed|ing|d|er|est)?\\b',
+      caseSensitive: false,
+    );
+    final masked = ex.replaceAll(pattern, '____');
+    return masked.contains('____') ? masked : null;
+  }
+
+  String _formatFreeHint(String rawHint, HangmanGame game, bool isVi) {
+    final trimmed = rawHint.trim();
+    final topic = _localizedCategoryLabel(game.category, isVi);
+    final maskedEx = _maskWordInExample(game.exampleSentence, game.word);
+    final match = RegExp(
+      r'^\s*([A-Za-z][A-Za-z\s/-]*?)\s*\(([^)]+)\)\s*-\s*(.+?)\s*$',
+    ).firstMatch(trimmed);
+
+    if (match != null) {
+      final posRaw = match.group(1)!.trim();
+      final posLabel = isVi
+          ? (_posLabelsVi[posRaw.toLowerCase()] ?? posRaw)
+          : posRaw;
+      if (maskedEx != null) {
+        return isVi
+            ? 'Loại từ: $posLabel · Chủ đề: $topic — Ngữ cảnh: "$maskedEx"'
+            : 'Part of speech: $posLabel · Topic: $topic — Context: "$maskedEx"';
+      }
+      final len = game.word.replaceAll(' ', '').length;
+      return isVi
+          ? 'Loại từ: $posLabel · Chủ đề: $topic ($len chữ cái)'
+          : 'Part of speech: $posLabel · Topic: $topic ($len letters)';
+    }
+
+    if (trimmed.isNotEmpty) {
+      if (trimmed.contains(' — Ngữ cảnh:') || trimmed.contains('chữ cái)')) {
+        return trimmed;
+      }
+      final viNorm = (game.vietnameseTranslation ?? '').trim().toLowerCase();
+      if (trimmed.toLowerCase() != viNorm) {
+        return trimmed;
+      }
+    }
+
+    if (maskedEx != null) {
+      return isVi
+          ? 'Chủ đề: $topic — Ngữ cảnh: "$maskedEx"'
+          : 'Topic: $topic — Context: "$maskedEx"';
+    }
+    final len = game.word.replaceAll(' ', '').length;
+    return isVi
+        ? 'Chủ đề: $topic ($len chữ cái)'
+        : 'Topic: $topic ($len letters)';
+  }
 
   int _effectiveMaxLives(HangmanGame game) => game.maxLives + _extraLives;
 
@@ -107,13 +302,28 @@ class _HangmanScreenState extends State<HangmanScreen>
     if (_gameOver || _guessedLetters.contains(letter)) return;
     final word = _wordLetters(game);
     setState(() {
-      _guessedLetters.add(letter);
       if (!word.contains(letter)) {
+        _guessedLetters.add(letter);
+        _misplacedLetters.remove(letter);
+        _positionFeedback = 'Chữ "$letter" không có trong từ (-1 mạng).';
         if (_shieldActive) {
           _shieldActive = false;
         } else {
           _wrongGuesses++;
         }
+      } else if (_selectedSlotIndex != null &&
+          _selectedSlotIndex! < word.length &&
+          word[_selectedSlotIndex!] != letter) {
+        // Right letter, wrong position! Highlight yellow, do not deduct life.
+        _misplacedLetters.add(letter);
+        _positionFeedback =
+            'Chữ "$letter" có trong từ nhưng chưa đúng vị trí này (màu vàng).';
+      } else {
+        // Right letter & right position (or general reveal).
+        _guessedLetters.add(letter);
+        _misplacedLetters.remove(letter);
+        _selectedSlotIndex = null;
+        _positionFeedback = 'Chính xác! Chữ "$letter" đúng vị trí (màu xanh).';
       }
     });
     if (_wrongGuesses >= _effectiveMaxLives(game)) {
@@ -182,17 +392,31 @@ class _HangmanScreenState extends State<HangmanScreen>
 
   void _useHint1(HangmanGame game) {
     if (_hint1Used) return;
+    final isVi = context.locale.languageCode.startsWith('vi');
     setState(() {
       _hint1Used = true;
-      _revealedHint = game.hints.hint1Free;
+      _revealedHint = _formatFreeHint(game.hints.hint1Free, game, isVi);
     });
   }
 
   void _useHint2(HangmanGame game) {
     if (_hint2Used) return;
+    final isVi = context.locale.languageCode.startsWith('vi');
+    final def = game.hints.hint2Definition.trim();
+    final vi = (game.vietnameseTranslation ?? '').trim();
+    String combined;
+    if (def.isNotEmpty && vi.isNotEmpty) {
+      combined = isVi ? '$def — Nghĩa: $vi' : '$def — Meaning: $vi';
+    } else if (def.isNotEmpty) {
+      combined = def;
+    } else if (vi.isNotEmpty) {
+      combined = isVi ? 'Nghĩa: $vi' : 'Meaning: $vi';
+    } else {
+      combined = _formatFreeHint(game.hints.hint1Free, game, isVi);
+    }
     setState(() {
       _hint2Used = true;
-      _revealedHint = game.hints.hint2Definition;
+      _revealedHint = combined;
     });
   }
 
@@ -227,8 +451,16 @@ class _HangmanScreenState extends State<HangmanScreen>
       _answerSaveError = null;
       _answerExplanation = GameExplanation(
         summary: '${'games.correctAnswer'.tr()}: ${game.word}',
+        correctAnswer: game.word,
         rule: game.hints.hint2Definition,
-        example: game.vietnameseTranslation ?? game.hints.hint1Free,
+        whyCorrect: game.hints.hint2Definition,
+        vietnameseTranslation: game.vietnameseTranslation ?? '',
+        vietnameseMeaning: game.vietnameseTranslation ?? '',
+        cefrLevel: game.cefrLevel,
+        example: game.exampleSentence ?? game.hints.hint1Free,
+        bilingualExamples: game.exampleSentence != null && game.exampleSentence!.isNotEmpty
+            ? [GameExampleItem(en: game.exampleSentence!)]
+            : const [],
       );
     });
     final feedback = await context.read<GamesProvider>().saveAnswer(
@@ -309,21 +541,77 @@ class _HangmanScreenState extends State<HangmanScreen>
       hintsUsed: (_hint2Used ? 1 : 0) + (_hint3Used ? 1 : 0),
     );
     if (!mounted) return;
+    final flagged = provider.isFlaggedForReview(game.wordId);
+    final needsReview = !_gameWon || flagged;
+    final encountered = [
+      GameEncounterWord(
+        id: game.wordId,
+        word: game.word,
+        vietnameseTranslation: game.vietnameseTranslation,
+        cefrLevel: game.cefrLevel,
+        definition: game.hints.hint2Definition,
+        ipaPronunciation: game.ipaPronunciation,
+        isCorrect: _gameWon,
+        needsReview: needsReview,
+      ),
+    ];
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
         builder: (_) => GameResultScreen(
           result: GameResult(
             gameType: GameType.hangman,
-            cefrLevel: provider.selectedLevel,
+            cefrLevel: game.cefrLevel,
             score: correctAnswers,
             totalQuestions: 1,
             correctAnswers: correctAnswers,
             xpEarned: xpResult?.xpAwarded ?? 0,
+            gemsEarned: xpResult?.gemsAwarded ?? 0,
             durationSeconds: 0,
             xpResult: xpResult,
+            sessionId: game.sessionId,
+            roundMode: xpResult?.roundMode ?? game.roundMode,
+            topic: widget.topic,
+            encounteredWords:
+                (xpResult?.encounteredWords.isNotEmpty ?? false)
+                    ? xpResult!.encounteredWords
+                    : encountered,
+            reviewWords:
+                (xpResult?.reviewWords.isNotEmpty ?? false)
+                    ? xpResult!.reviewWords
+                    : (needsReview ? encountered : const []),
+            missedWordIds:
+                needsReview && game.wordId.isNotEmpty ? [game.wordId] : const [],
+            allWordIds: game.wordId.isNotEmpty ? [game.wordId] : const [],
           ),
           xpResult: xpResult,
+          screenBuilder: (
+            gameType, {
+            mode = 'new',
+            sourceSessionId,
+            wordIds,
+            level,
+            topic,
+            variant,
+            difficulty,
+          }) =>
+              GameResultScreen.buildGameScreen(
+                gameType,
+                mode: mode,
+                sourceSessionId: sourceSessionId,
+                wordIds: wordIds,
+                level: level,
+                topic: topic,
+                variant: variant,
+                difficulty: difficulty,
+              ) ??
+              HangmanScreen(
+                mode: mode,
+                sourceSessionId: sourceSessionId,
+                wordIds: wordIds,
+                level: level,
+                topic: topic,
+              ),
         ),
       ),
     );
@@ -350,31 +638,13 @@ class _HangmanScreenState extends State<HangmanScreen>
               if (provider.error != null) {
                 return GameLoadState(
                   message: 'games.loadFailed'.tr(),
-                  onRetry: () async {
-                    await provider.loadHangman();
-                    if (!mounted) return;
-                    final loaded = provider.hangman;
-                    if (loaded != null) {
-                      setState(() {
-                        _gameLoaded = true;
-                      });
-                    }
-                  },
+                  onRetry: _loadGame,
                 );
               }
               if (game == null || game.word.isEmpty) {
                 return GameLoadState(
                   message: 'games.emptyGame'.tr(),
-                  onRetry: () async {
-                    await provider.loadHangman();
-                    if (!mounted) return;
-                    final loaded = provider.hangman;
-                    if (loaded != null) {
-                      setState(() {
-                        _gameLoaded = true;
-                      });
-                    }
-                  },
+                  onRetry: _loadGame,
                 );
               }
               if (!_gameLoaded) {
@@ -384,17 +654,42 @@ class _HangmanScreenState extends State<HangmanScreen>
               }
               final word = _wordLetters(game);
 
-              return Scaffold(
+              final u = context.universe;
+              final isWinter = u.isChristmasWinter;
+              return ChristmasGameArenaWrapper(
+            child: Scaffold(
+                backgroundColor: isWinter ? Colors.transparent : null,
                 appBar: AppBar(
-                  backgroundColor: Theme.of(context).colorScheme.surface,
+                  backgroundColor: isWinter
+                      ? u.headerGlassSurface
+                      : Theme.of(context).colorScheme.surface,
                   elevation: 0,
-                  title: Text(
-                    'hangman.title'.tr(),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
+                  title: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isWinter) ...[
+                        Icon(Icons.ac_unit_rounded, size: 16, color: u.teal),
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: Text(
+                          'hangman.title'.tr(),
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: isWinter
+                                ? u.textPrimary
+                                : Theme.of(context).colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   actions: [
+                    IconButton(
+                      icon: const Icon(Icons.tune_rounded),
+                      tooltip: 'Đổi chế độ',
+                      onPressed: _switchMode,
+                    ),
                     Padding(
                       padding: const EdgeInsets.only(right: 12),
                       child: Row(
@@ -414,6 +709,13 @@ class _HangmanScreenState extends State<HangmanScreen>
                 ),
                 body: Column(
                   children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                      child: GamePoolNoticeBanner(
+                        poolMeta: game.poolMetadata,
+                        onSwitchMode: _switchMode,
+                      ),
+                    ),
                     Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
@@ -467,51 +769,91 @@ class _HangmanScreenState extends State<HangmanScreen>
                           ),
                         ),
                       ),
-                    // Category chip
+                    // Category chip + CEFR badge
                     Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 6,
                       ),
-                      child: Row(
-                        children: [
-                          Chip(
-                            label: Text(
-                              game.category.isEmpty
-                                  ? 'hangman.defaultCategory'.tr()
-                                  : game.category,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.primary,
+                      child: Builder(
+                        builder: (context) {
+                          final isVi = context.locale.languageCode.startsWith('vi');
+                          final topicLabel = _localizedCategoryLabel(
+                            game.category,
+                            isVi,
+                          );
+                          final letterLen = word.where((l) => l != ' ').length;
+                          return Row(
+                            children: [
+                              Flexible(
+                                child: Chip(
+                                  label: Text(
+                                    isVi
+                                        ? 'Chủ đề: $topicLabel ($letterLen chữ)'
+                                        : 'Topic: $topicLabel ($letterLen letters)',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.primary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  backgroundColor: AppColors.primary.withValues(
+                                    alpha: 0.1,
+                                  ),
+                                  side: const BorderSide(
+                                    color: AppColors.primary,
+                                  ),
+                                ),
                               ),
-                            ),
-                            backgroundColor: AppColors.primary.withValues(
-                              alpha: 0.1,
-                            ),
-                            side: const BorderSide(color: AppColors.primary),
-                          ),
-                          const Spacer(),
-                          Text(
-                            'hangman.livesLeftLabel'.tr(
-                              namedArgs: {
-                                'lives':
-                                    '${_effectiveMaxLives(game) - _wrongGuesses}',
-                              },
-                            ),
-                            style: TextStyle(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
+                              if (game.cefrLevel.isNotEmpty) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primary.withValues(
+                                      alpha: 0.08,
+                                    ),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    game.cefrLevel,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(width: 8),
+                              const Spacer(),
+                              Text(
+                                'hangman.livesLeftLabel'.tr(
+                                  namedArgs: {
+                                    'lives':
+                                        '${_effectiveMaxLives(game) - _wrongGuesses}',
+                                  },
+                                ),
+                                style: TextStyle(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ),
                     // Hangman figure
                     HangmanFigure(wrongGuesses: _wrongGuesses),
                     const SizedBox(height: 8),
-                    // Hint reveal
+                    // Initial topic guide or Hint reveal
                     if (_revealedHint != null)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -544,50 +886,93 @@ class _HangmanScreenState extends State<HangmanScreen>
                           ),
                         ),
                       ),
-                    // Word blanks
+                    // Word blanks (tap a slot to check position: green = exact, yellow = wrong spot)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Wrap(
                         alignment: WrapAlignment.center,
                         spacing: 4,
-                        children: word.map((letter) {
+                        children: List.generate(word.length, (index) {
+                          final letter = word[index];
                           if (letter == ' ') {
                             return const SizedBox(width: 16);
                           }
                           final revealed = _guessedLetters.contains(letter);
-                          return Container(
-                            width: 30,
-                            height: 38,
-                            margin: const EdgeInsets.only(bottom: 4),
-                            decoration: BoxDecoration(
-                              border: Border(
-                                bottom: BorderSide(
-                                  color: revealed
-                                      ? AppColors.primary
-                                      : Theme.of(
-                                          context,
-                                        ).colorScheme.outlineVariant,
-                                  width: 2,
+                          final isSelectedSlot =
+                              !revealed && _selectedSlotIndex == index;
+                          return GestureDetector(
+                            onTap: (!revealed && !_gameOver)
+                                ? () => setState(() {
+                                    _selectedSlotIndex =
+                                        _selectedSlotIndex == index
+                                        ? null
+                                        : index;
+                                  })
+                                : null,
+                            child: Container(
+                              width: 32,
+                              height: 40,
+                              margin: const EdgeInsets.only(bottom: 4),
+                              decoration: BoxDecoration(
+                                color: revealed
+                                    ? AppColors.greenSuccess.withValues(
+                                        alpha: 0.14,
+                                      )
+                                    : (isSelectedSlot
+                                          ? AppColors.accentYellow.withValues(
+                                              alpha: 0.18,
+                                            )
+                                          : null),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: revealed
+                                        ? AppColors.greenSuccess
+                                        : (isSelectedSlot
+                                              ? AppColors.accentYellow
+                                              : Theme.of(
+                                                  context,
+                                                ).colorScheme.outlineVariant),
+                                    width: 2.5,
+                                  ),
                                 ),
                               ),
+                              alignment: Alignment.center,
+                              child: revealed
+                                  ? Text(
+                                      letter,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 20,
+                                        color: AppColors.greenSuccess,
+                                      ),
+                                    )
+                                  : null,
                             ),
-                            alignment: Alignment.center,
-                            child: revealed
-                                ? Text(
-                                    letter,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 20,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurface,
-                                    ),
-                                  )
-                                : null,
                           );
-                        }).toList(),
+                        }),
                       ),
                     ),
+                    if (_positionFeedback != null && !_gameOver)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          _positionFeedback!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: _positionFeedback!.contains('vàng')
+                                ? Colors.amber.shade800
+                                : (_positionFeedback!.contains('xanh')
+                                      ? AppColors.greenSuccess
+                                      : AppColors.errorBright),
+                          ),
+                        ),
+                      ),
                     // Lose reveal
                     if (_gameOver && !_gameWon)
                       Padding(
@@ -666,6 +1051,40 @@ class _HangmanScreenState extends State<HangmanScreen>
                                                 game.vietnameseTranslation ??
                                                 game.hints.hint1Free,
                                           ),
+                                      isSavedToNotebook: provider
+                                          .isSavedInNotebook(game.wordId),
+                                      isFlaggedForReview: provider
+                                          .isFlaggedForReview(game.wordId),
+                                      alsoSavesVocabulary: true,
+                                      onSaveToNotebook: () {
+                                        provider.saveToNotebook(
+                                          itemId: game.wordId,
+                                          gameType: GameType.hangman,
+                                          question:
+                                              game.hints.hint2Definition.isNotEmpty
+                                              ? game.hints.hint2Definition
+                                              : game.hints.hint1Free,
+                                          selectedAnswer: _gameWon
+                                              ? game.word
+                                              : 'missed',
+                                          correctAnswer: game.word,
+                                          explanation:
+                                              (_answerExplanation?.summary ??
+                                                      '')
+                                                  .isNotEmpty
+                                              ? _answerExplanation!.summary
+                                              : game.hints.hint2Definition,
+                                          vocabularyWord: game.word,
+                                          vocabularyDefinition:
+                                              game.hints.hint2Definition,
+                                          vocabularyTranslation:
+                                              game.vietnameseTranslation,
+                                          difficultyLevel: game.cefrLevel,
+                                        );
+                                      },
+                                      onToggleReviewFlag: () {
+                                        provider.toggleReviewFlag(game.wordId);
+                                      },
                                     ),
                                     GameAnswerSaveStatus(
                                       isSaving: _isSavingAnswer,
@@ -690,17 +1109,23 @@ class _HangmanScreenState extends State<HangmanScreen>
                                   ],
                                 ),
                               )
-                            : _Keyboard(
-                                guessedLetters: _guessedLetters,
-                                wordLetters: word.toSet(),
-                                gameOver: _gameOver,
-                                onTap: (l) => _guessLetter(l, game),
+                            : Center(
+                                child: SingleChildScrollView(
+                                  child: _Keyboard(
+                                    guessedLetters: _guessedLetters,
+                                    misplacedLetters: _misplacedLetters,
+                                    wordLetters: word.toSet(),
+                                    gameOver: _gameOver,
+                                    onTap: (l) => _guessLetter(l, game),
+                                  ),
+                                ),
                               ),
                       ),
                     ),
                   ],
                 ),
-              );
+              ),
+          );
             },
           ),
           ConfettiWidget(
@@ -788,12 +1213,14 @@ class _HintButton extends StatelessWidget {
 
 class _Keyboard extends StatelessWidget {
   final Set<String> guessedLetters;
+  final Set<String> misplacedLetters;
   final Set<String> wordLetters;
   final bool gameOver;
   final ValueChanged<String> onTap;
 
   const _Keyboard({
     required this.guessedLetters,
+    this.misplacedLetters = const {},
     required this.wordLetters,
     required this.gameOver,
     required this.onTap,
@@ -815,6 +1242,7 @@ class _Keyboard extends StatelessWidget {
             final guessed = guessedLetters.contains(letter);
             final correct = guessed && wordLetters.contains(letter);
             final wrong = guessed && !wordLetters.contains(letter);
+            final misplaced = !guessed && misplacedLetters.contains(letter);
             Color bg = Theme.of(context).colorScheme.surface;
             Color text = Theme.of(context).colorScheme.onSurface;
             Color border = Theme.of(context).colorScheme.outlineVariant;
@@ -822,10 +1250,14 @@ class _Keyboard extends StatelessWidget {
               bg = AppColors.greenSuccess;
               text = Colors.white;
               border = AppColors.greenSuccess;
+            } else if (misplaced) {
+              bg = Colors.amber.shade700;
+              text = Colors.white;
+              border = Colors.amber.shade700;
             } else if (wrong) {
-              bg = Theme.of(context).colorScheme.surfaceContainerHighest;
-              text = Theme.of(context).colorScheme.onSurfaceVariant;
-              border = Theme.of(context).colorScheme.outlineVariant;
+              bg = AppColors.errorBright;
+              text = Colors.white;
+              border = AppColors.errorBright;
             }
             return GestureDetector(
               onTap: (!guessed && !gameOver) ? () => onTap(letter) : null,

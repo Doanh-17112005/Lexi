@@ -14,7 +14,7 @@ void main() {
 
     test('Firebase project ID should be configured', () {
       // Expected project ID from firebase_options.dart
-      const expectedProjectId = 'lexilingo-88492';
+      const expectedProjectId = 'lexilingo-6ede8';
 
       // Verify configuration matches
       expect(expectedProjectId, isNotEmpty);

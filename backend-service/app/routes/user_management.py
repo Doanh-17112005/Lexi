@@ -23,6 +23,24 @@ from app.services.user_deletion_service import permanently_delete_user
 router = APIRouter(prefix="/admin/users", tags=["Admin - User Management"])
 
 
+def _normalize_role_tier(role_slug: Optional[str], raw_level: Optional[int]) -> int:
+    """Normalize dual role scales (0/1/2 and legacy 0/50/100) into canonical 0/1/2."""
+    slug = (role_slug or "").strip().lower()
+    level = int(raw_level or 0)
+    if slug == "super_admin" or level >= 100 or level == 2:
+        return 2
+    if slug == "admin" or level >= 50 or level == 1:
+        return 1
+    return 0
+
+
+def _user_role_tier(user: User) -> int:
+    return _normalize_role_tier(
+        getattr(user, "role_slug", None),
+        getattr(user, "role_level", None),
+    )
+
+
 # ============================================================================
 # Request/Response Models
 # ============================================================================
@@ -157,7 +175,14 @@ async def list_users(
         )
     
     if role is not None:
-        filters.append(Role.level == role)
+        if role == 0:
+            filters.append(or_(User.role_id.is_(None), Role.slug == "user", Role.level == 0))
+        elif role == 1:
+            filters.append(or_(Role.slug == "admin", Role.level.in_([1, 50])))
+        elif role == 2:
+            filters.append(or_(Role.slug == "super_admin", Role.level.in_([2, 100])))
+        else:
+            filters.append(Role.level == role)
     
     if is_active is not None:
         filters.append(User.is_active == is_active)
@@ -198,7 +223,7 @@ async def list_users(
             is_active=row[0].is_active,
             is_verified=row[0].is_verified,
             role_slug=row[0].role_slug,
-            role_level=row[0].role_level,
+            role_level=_user_role_tier(row[0]),
             created_at=row[0].created_at,
             last_login=row[0].last_login,
             provider=row[0].provider if isinstance(row[0].provider, list) else [row[0].provider],
@@ -290,7 +315,7 @@ async def get_user_detail(
             is_active=user.is_active,
             is_verified=user.is_verified,
             role_slug=user.role_slug,
-            role_level=user.role_level,
+            role_level=_user_role_tier(user),
             provider=user.provider,
             created_at=user.created_at,
             last_login=user.last_login,
@@ -335,7 +360,7 @@ async def update_user(
     
     # Prevent modifying users with equal or higher role level (unless you are super_admin)
     if data.is_active is not None and not data.is_active:
-        if user.role_level >= admin.role_level and user.id != admin.id:
+        if _user_role_tier(user) >= _user_role_tier(admin) and user.id != admin.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Cannot deactivate users with equal or higher role level"
@@ -389,7 +414,7 @@ async def update_user(
             is_active=user.is_active,
             is_verified=user.is_verified,
             role_slug=user.role_slug,
-            role_level=user.role_level,
+            role_level=_user_role_tier(user),
             provider=user.provider,
             created_at=user.created_at,
             last_login=user.last_login,
@@ -434,15 +459,24 @@ async def update_user_role(
         )
     
     # Prevent self-demotion
-    if user.id == admin.id and data.level < admin.role_level:
+    if user.id == admin.id and data.level < _user_role_tier(admin):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot demote yourself"
         )
     
-    # Find role by level
+    # Find role across both canonical (0/1/2) and legacy (0/50/100) role tables
+    tier_targets = {
+        0: ("user", [0]),
+        1: ("admin", [1, 50]),
+        2: ("super_admin", [2, 100]),
+    }
+    target_slug, target_levels = tier_targets.get(data.level, ("user", [data.level]))
     role_result = await db.execute(
-        select(Role).where(Role.level == data.level)
+        select(Role)
+        .where(or_(Role.slug == target_slug, Role.level.in_(target_levels)))
+        .order_by(Role.level.desc())
+        .limit(1)
     )
     new_role = role_result.scalar_one_or_none()
     
@@ -501,7 +535,7 @@ async def update_user_status(
         )
     
     # Prevent deactivating users with equal or higher role level
-    if not data.is_active and user.role_level >= admin.role_level and user.id != admin.id:
+    if not data.is_active and _user_role_tier(user) >= _user_role_tier(admin) and user.id != admin.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cannot modify status of users with equal or higher role level"
@@ -547,7 +581,7 @@ async def permanently_delete_user_account(
             detail="User not found"
         )
 
-    if user.role_level >= admin.role_level:
+    if _user_role_tier(user) >= _user_role_tier(admin):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cannot delete users with equal or higher role level"
@@ -712,8 +746,9 @@ async def bulk_user_action(
     # Filter out users with equal or higher role level (prevent privilege escalation)
     actionable_users = []
     skipped_count = 0
+    admin_tier = _user_role_tier(admin)
     for user in users:
-        if user.role_level >= admin.role_level:
+        if _user_role_tier(user) >= admin_tier:
             skipped_count += 1
         else:
             actionable_users.append(user)
@@ -733,7 +768,7 @@ async def bulk_user_action(
     
     elif data.action == "delete":
         # Require super_admin for deletion
-        if admin.role_level < 2:
+        if admin_tier < 2:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only super_admins can delete users"

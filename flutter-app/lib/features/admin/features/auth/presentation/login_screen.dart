@@ -112,11 +112,25 @@ class LoginScreen extends StatelessWidget {
                                 Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Image.asset(
-                                      'assets/out-app/lexilingo-logo.png',
-                                      height: 22,
-                                      fit: BoxFit.contain,
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: AppColors.outline,
+                                        ),
+                                      ),
+                                      child: Image.asset(
+                                        'assets/out-app/lexilingo-logo.png',
+                                        height: 20,
+                                        fit: BoxFit.contain,
+                                      ),
                                     ),
+                                    const SizedBox(height: 4),
                                     Text(
                                       'ADMIN CONSOLE',
                                       style: GoogleFonts.spaceGrotesk(

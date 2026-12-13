@@ -6,6 +6,11 @@ class AppConstants {
   // Storage Keys
   static const String tokenKey = 'auth_token';
   static const String themeModeKey = 'theme_mode';
+  static const String seasonalThemeModeKey = 'seasonal_theme_mode';
+  static const String seasonalSnowEnabledKey = 'seasonal_snow_enabled';
+  static const String seasonalAnimationsEnabledKey =
+      'seasonal_animations_enabled';
+  static const String seasonalMusicEnabledKey = 'seasonal_music_enabled';
   static const String localeKey = 'locale';
   static const String firstTimeUserKey = 'first_time_user';
 

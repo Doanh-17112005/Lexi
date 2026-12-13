@@ -1,0 +1,52 @@
+﻿@startuml
+skinparam dpi 180
+left to right direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+
+actor "Guest" as Guest
+actor "Learner" as Learner
+actor "Admin" as Admin
+actor "Super Admin" as SuperAdmin
+
+Guest <|-- Learner
+Admin <|-- SuperAdmin
+
+actor "SMTP Email Gateway" as SMTP <<External>>
+actor "Google OAuth" as GoogleOAuth <<External>>
+actor "Facebook OAuth" as FbOAuth <<External>>
+actor "Firebase Auth" as Firebase <<External>>
+
+rectangle "Nhóm 1: Khám phá Công khai và Xác thực" {
+  usecase "UC01: Khám phá khóa học công khai và làm gói học thử" as UC01
+  usecase "UC02: Đăng ký tài khoản và xác thực Email" as UC02
+  usecase "UC03: Đăng nhập hệ thống và làm mới phiên JWT" as UC03
+  usecase "UC04: Đăng nhập Google và Facebook\n[Chưa hoàn thành - Facebook Web chưa cấu hình]" as UC04
+  usecase "UC05: Quên mật khẩu, đặt lại mật khẩu và đổi mật khẩu" as UC05
+  usecase "UC06: Đăng nhập Admin bằng Email OTP\n[Đang bị khóa theo cờ cấu hình]" as UC06
+  usecase "UC36: Quản lý hồ sơ, giao diện và cài đặt" as UC36
+}
+
+Guest -- UC01
+Guest -- UC02
+Guest -- UC03
+Guest -- UC05
+Admin -- UC03
+Admin -- UC06
+Learner -- UC36
+
+UC04 .> UC03 : <<extend>>
+UC06 .> UC03 : <<extend>>
+UC03 .> UC02 : <<include>>\n(khi cần xác thực mới)
+UC36 .> UC05 : <<extend>>\n(đổi mật khẩu)
+
+UC02 -- SMTP
+UC05 -- SMTP
+UC06 -- SMTP
+UC04 -- GoogleOAuth
+UC04 -- FbOAuth
+UC04 -- Firebase
+@enduml
+

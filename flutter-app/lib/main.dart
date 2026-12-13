@@ -18,7 +18,9 @@ import 'package:lexilingo_app/core/services/purchases_service.dart';
 import 'package:lexilingo_app/core/services/firebase_messaging_service.dart';
 import 'package:lexilingo_app/core/services/app_navigation_service.dart';
 import 'package:lexilingo_app/core/services/notification_service.dart';
+import 'package:lexilingo_app/core/services/sound_service.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/christmas_background_scaffold.dart';
 import 'package:lexilingo_app/core/navigation/learner_route.dart';
 import 'package:lexilingo_app/core/di/injection_container.dart' as di;
 import 'package:lexilingo_app/core/network/api_config.dart';
@@ -57,6 +59,7 @@ import 'package:lexilingo_app/features/vocabulary/vocabulary_di.dart'
     as vocab_di;
 import 'package:lexilingo_app/features/user/presentation/providers/user_provider.dart';
 import 'package:lexilingo_app/features/user/presentation/providers/settings_provider.dart';
+import 'package:lexilingo_app/features/user/presentation/pages/settings_page.dart';
 import 'package:lexilingo_app/features/home/presentation/providers/home_provider.dart';
 import 'package:lexilingo_app/features/home/presentation/providers/promo_banner_provider.dart';
 import 'package:lexilingo_app/features/home/presentation/pages/today_plan_page.dart';
@@ -66,6 +69,7 @@ import 'package:lexilingo_app/features/voice/presentation/providers/speech_recog
 import 'package:lexilingo_app/features/progress/presentation/providers/streak_provider.dart';
 import 'package:lexilingo_app/features/progress/presentation/providers/content_activity_provider.dart';
 import 'package:lexilingo_app/features/progress/presentation/providers/daily_challenges_provider.dart';
+import 'package:lexilingo_app/features/progress/presentation/screens/weekly_recap_screen.dart';
 import 'package:lexilingo_app/features/social/presentation/screens/social_screen.dart';
 import 'package:lexilingo_app/features/youtube/presentation/providers/youtube_provider.dart';
 import 'package:lexilingo_app/features/youtube/presentation/screens/youtube_explore_screen.dart';
@@ -88,6 +92,8 @@ import 'package:lexilingo_app/features/books/presentation/screens/book_library_s
 import 'package:lexilingo_app/features/mistakes/presentation/pages/mistake_notebook_page.dart';
 import 'package:lexilingo_app/features/offline/presentation/pages/offline_sync_center_page.dart';
 import 'package:lexilingo_app/features/practice/presentation/pages/practice_lab_page.dart';
+import 'package:lexilingo_app/features/practice/presentation/pages/six_skill_studio_screen.dart';
+import 'package:lexilingo_app/features/voice/presentation/screens/voice_practice_screen.dart';
 import 'package:lexilingo_app/features/premium/presentation/screens/paywall_screen.dart';
 import 'package:lexilingo_app/features/lexi_chat/presentation/providers/lexi_chat_provider.dart';
 import 'package:lexilingo_app/features/lexi_chat/presentation/pages/lexi_chat_page.dart';
@@ -291,6 +297,10 @@ class _LexiLingoAppState extends State<LexiLingoApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _syncQueueRunner?.onAppResumed();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      SoundService.instance.setSeasonalMusicActive(false);
     }
   }
 
@@ -424,16 +434,23 @@ class _LexiLingoAppState extends State<LexiLingoApp>
             title: 'LexiLingo',
             navigatorKey: AppNavigationService.navigatorKey,
             debugShowCheckedModeBanner: false,
-            theme: AppTheme.lightTheme,
-            darkTheme: AppTheme.darkTheme,
+            theme: AppTheme.lightThemeFor(settings.seasonalThemeMode),
+            darkTheme: AppTheme.darkThemeFor(settings.seasonalThemeMode),
             themeMode: settings.themeMode,
             themeAnimationDuration: Duration.zero,
             builder: (context, child) {
+              final appContent = child ?? const SizedBox.shrink();
               return AnnotatedRegion<SystemUiOverlayStyle>(
                 value: AppTheme.systemUiOverlayStyle(
                   Theme.of(context).brightness,
+                  seasonal: settings.seasonalThemeMode,
                 ),
-                child: child ?? const SizedBox.shrink(),
+                child: ChristmasWonderlandShell(
+                  enabled: settings.isChristmasWinter,
+                  snowEnabled: settings.snowEffectsEnabled,
+                  animationsEnabled: settings.seasonalAnimationsEnabled,
+                  child: appContent,
+                ),
               );
             },
             // Localization — easy_localization handles locale state
@@ -442,6 +459,10 @@ class _LexiLingoAppState extends State<LexiLingoApp>
             localizationsDelegates: context.localizationDelegates,
             home: const AuthWrapper(),
             onGenerateRoute: _buildAuthLinkRoute,
+            onUnknownRoute: (routeSettings) => MaterialPageRoute<void>(
+              settings: routeSettings,
+              builder: (_) => const AuthWrapper(),
+            ),
             routes: {
               '/youtube': LearnerRoute.builder(
                 (context) => const YouTubeExploreScreen(),
@@ -477,11 +498,23 @@ class _LexiLingoAppState extends State<LexiLingoApp>
               '/practice-lab': LearnerRoute.builder(
                 (context) => const PracticeLabPage(),
               ),
+              '/practice-lab/six-skills': LearnerRoute.builder(
+                (context) => const SixSkillStudioScreen(),
+              ),
+              '/speaking-studio': LearnerRoute.builder(
+                (context) => const VoicePracticeScreen(),
+              ),
               '/mistake-notebook': LearnerRoute.builder(
                 (context) => const MistakeNotebookPage(),
               ),
+              '/weekly-recap': LearnerRoute.builder(
+                (context) => const WeeklyRecapScreen(),
+              ),
               '/profile': LearnerRoute.builder(
                 (context) => const MainScreen(initialIndex: 4),
+              ),
+              '/settings': LearnerRoute.builder(
+                (context) => const SettingsPage(),
               ),
               '/achievements': LearnerRoute.builder(
                 (context) => const AchievementsScreen(),

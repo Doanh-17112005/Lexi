@@ -202,7 +202,6 @@ async def get_guest_trial_pack():
 @router.post("/trial-pack/grade", response_model=ApiResponse[dict])
 async def grade_guest_trial_pack(payload: GuestGradeRequest):
     """Evaluate submitted guest trial quiz answers without mutating user DB state."""
-    bank = {q["id"]: q for q in _GUEST_QUESTIONS_BANK}
     submitted_map = {
         a.question_id: a.selected_option.strip() for a in payload.answers
     }

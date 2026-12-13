@@ -46,7 +46,8 @@
     "dayCount": {
       "one": "{}日",
       "other": "{}日"
-    }
+    },
+    "loadMore": "もっと読み込む"
   },
   "auth": {
     "login": "ログイン",
@@ -285,7 +286,22 @@
     "recTypeVocab": "語彙",
     "recTypeVideo": "動画",
     "recTypeNews": "ニュース",
-    "recTypeOther": "おすすめ"
+    "recTypeOther": "おすすめ",
+    "universeAskLexi": "Lexiに質問",
+    "universeBrowseCourses": "すべてのコース",
+    "universeCompanionStage1": "スターライト・スパーク",
+    "universeCompanionStage2": "オービット探検家",
+    "universeCompanionStage3": "ネビュラ航海士",
+    "universeCompanionStage4": "ノヴァ・メンター",
+    "universeCompanionStatus": "{xp} XP獲得 · {streak}日連続",
+    "universeCoursesCount": "{count} 公開コース",
+    "universeHeroBadge": "現在の軌道",
+    "universeMistakes": "ミス記録",
+    "universeSpeakLab": "スピーキング練習",
+    "universeStartSubtitle": "ガイド付きCEFRモジュールまたはLexi AIで練習を始めましょう。",
+    "universeStartTitle": "英語の軌道をスタート",
+    "universeSubtitle": "あなたの英語ユニバース",
+    "universeSwitchTheme": "ライト/ダークモード切替"
   },
   "course": {
     "title": "コース",
@@ -334,7 +350,36 @@
     "courseCount": {
       "one": "{}コース",
       "other": "{}コース"
-    }
+    },
+    "galaxyAchievementsCount": "{unlocked}/{total}",
+    "galaxyCourseDetails": "コース情報",
+    "galaxyMilestoneCompletedBody": "このワールドの公開レッスンをすべて完了しました。いつでも復習できます。",
+    "galaxyMilestoneProgressBody": "このワールドで {done}/{total} レッスンを完了しました。",
+    "galaxyMilestoneTitle": "オービット節目を達成！",
+    "galaxyNoContentBody": "承認済みのレッスンのみここに表示されます。他のCEFRワールドも探索してみましょう。",
+    "galaxyNoContentTitle": "このオービットの公開レッスンはまだありません",
+    "galaxyPathHint": "CEFRワールドを選択してユニットとレッスンを確認してください。",
+    "galaxyResumeLesson": "再開",
+    "galaxyReviewLesson": "復習",
+    "galaxyStartLesson": "開始",
+    "galaxyStatusActive": "学習中",
+    "galaxyStatusAvailable": "利用可能",
+    "galaxyStatusCompleted": "習得済み",
+    "galaxyStatusEmpty": "未開拓",
+    "galaxyStatusLocked": "ロック中",
+    "galaxySubtitle": "CEFR A1〜C2 学習ジャーニー",
+    "galaxyTitle": "Lexi Galaxy",
+    "galaxyUnitProgress": "{done}/{total} 完了",
+    "galaxyViewList": "リスト",
+    "galaxyViewMap": "ギャラクシー",
+    "galaxyWorldA1Tag": "基礎と最初の軌道",
+    "galaxyWorldA2Tag": "日常コミュニケーション",
+    "galaxyWorldB1Tag": "実践的な流暢さ",
+    "galaxyWorldB2Tag": "ビジネス・応用力",
+    "galaxyWorldC1Tag": "学術・IELTS対策",
+    "galaxyWorldC2Tag": "ネイティブ級習熟",
+    "galaxyWorldNotLinked": "{cefr} に紐づく公開コースはまだありません。",
+    "galaxyWorldsSummary": "{active} アクティブ · {total} CEFRワールド"
   },
   "lesson": {
     "sessionTitle": "学習",
@@ -452,7 +497,13 @@
     "easyDifficulty": "簡単",
     "perfectDifficulty": "完璧！",
     "blackout": "ブラックアウト (0)",
-    "perfectFive": "パーフェクト (5)"
+    "perfectFive": "パーフェクト (5)",
+    "savedWordsTooltip": "ブックマークした単語",
+    "freshDailyDeckTooltip": "今日の新しいカードに切り替え",
+    "statusMastered": "習得済み",
+    "statusLearning": "学習中",
+    "savedWordsTitle": "ブックマーク済み単語",
+    "savedWordsEmpty": "この項目にはまだ単語がありません。"
   },
   "voice": {
     "practiceTitle": "発声練習",
@@ -1126,7 +1177,12 @@
     "playAgainButton": "もう一度プレイする",
     "backToGamesButton": "ゲームに戻る",
     "xpNotAwarded": "XP was not awarded. Your game result is preserved.",
-    "retryXp": "Retry XP award"
+    "retryXp": "Retry XP award",
+    "changeModeButton": "モード切替",
+    "changeModeTitle": "モード・レベル切替",
+    "playNextNewSet": "続ける — 新しい単語セット",
+    "replayThisRound": "このラウンドをやり直す",
+    "reviewMistakesButton": "間違えた単語を復習"
   },
   "spellingBee": {
     "wordProgress": "ワード {current}/{total}",
@@ -1144,14 +1200,17 @@
     "abandonTitle": "Quit game?",
     "abandonBody": "XP will be based on words answered correctly so far.",
     "keepPlaying": "Keep playing",
-    "quit": "Quit"
+    "quit": "Quit",
+    "tapToListen": "タップして聴く"
   },
   "wordScramble": {
     "wordProgress": "ワード {current}/{total}",
     "yourAnswerLabel": "あなたの答え：",
     "availableLettersLabel": "利用可能な文字:",
     "hintButton": "ヒント",
-    "skipButton": "スキップ"
+    "skipButton": "スキップ",
+    "fullDefinitionLabel": "完全な定義",
+    "hintCardLabel": "ヒント"
   },
   "fillBlank": {
     "questionProgress": "質問 {current}/{total}",
@@ -1169,7 +1228,8 @@
     "hint3Label": "ヒント3",
     "hintFreeLabel": "無料",
     "hintUsedLabel": "使用済み",
-    "wordRevealLabel": "単語は次のとおりです: {word}"
+    "wordRevealLabel": "単語は次のとおりです: {word}",
+    "answerRevealLabel": "未完了"
   },
   "grammarQuiz": {
     "questionProgress": "質問 {current}/{total}",
@@ -1419,7 +1479,13 @@
     "answerIncorrect": "不正解",
     "savingAnswer": "回答を保存中...",
     "answerSaveFailed": "回答を保存できませんでした。接続を確認して再試行してください。",
-    "retrySave": "再保存"
+    "retrySave": "再保存",
+    "deepExplainButton": "詳しく解説",
+    "flaggedForReview": "復習マーク済み",
+    "moreExamplesButton": "例文をもっと見る",
+    "reviewThisItem": "この項目を復習",
+    "saveToNotebook": "ノートに保存",
+    "savedToNotebook": "保存済み"
   },
   "learning": {
     "checkAnswer": "答えを確認する",
@@ -1563,7 +1629,23 @@
     "tagCrawl": "収集",
     "tagSociety": "社会",
     "tagSeed": "シード",
-    "tagHistory": "歴史"
+    "tagHistory": "歴史",
+    "addToFlashcardsBtn": "フラッシュカードに追加",
+    "addedToFlashcardsShort": "フラッシュカードに追加しました！",
+    "sensesLabel": "意味のニュアンス",
+    "collocationsLabel": "コロケーション",
+    "synonymsAntonymsLabel": "類義語と対義語",
+    "synonymsLabel": "類義語",
+    "antonymsLabel": "対義語",
+    "commonMistakesLabel": "よくある間違い",
+    "memoryTipLabel": "記憶のヒント",
+    "wordAndDefinitionRequired": "単語と定義の両方を入力してください。",
+    "tapToRecord": "タップして録音",
+    "micPermissionRequired": "マイクの使用許可が必要です。",
+    "recordingStartFailed": "録音を開始できませんでした: {error}",
+    "recordingEmpty": "音声が録音されませんでした。もう一度お試しください。",
+    "recordingStopFailed": "録音を停止できませんでした: {error}",
+    "recordingPlayFailed": "録音を再生できませんでした: {error}"
   },
   "legal": {
     "privacy_title": "プライバシーポリシー",
@@ -1727,7 +1809,8 @@
     "markReviewed": "Mark reviewed",
     "delete": "Delete",
     "deleteTitle": "Delete mistake?",
-    "deleteMessage": "This removes the item from your notebook."
+    "deleteMessage": "This removes the item from your notebook.",
+    "practiceCount": "間違いを復習 ({count})"
   },
   "vocabQuiz": {
     "title": "Vocabulary Quiz",
@@ -1783,5 +1866,76 @@
       "news": "ニュース",
       "book": "本"
     }
+  },
+  "writingDiff": {
+    "title": "AIライティング差分とB2/C1添削",
+    "subtitle": "元の表現と自然なB2/C1表現を並べて確認できます。",
+    "inlineMode": "インライン比較",
+    "sideBySideMode": "並べて比較 (原文 vs. B2/C1)",
+    "originalLabel": "元の文章",
+    "upgradedLabel": "{level}レベル改善版",
+    "targetLevelLabel": "目標:",
+    "loading": "文章を分析し、より自然な表現を作成中...",
+    "emptyNoIssues": "このレベルでとても自然な英文になっています！",
+    "retry": "再試行",
+    "explanationsTitle": "箇所ごとの解説",
+    "saveToMistakeNotebook": "ミスノートに保存",
+    "savedToMistakeNotebook": "保存済み",
+    "saveSuccess": "ミスノートに保存しました。",
+    "saveError": "保存に失敗しました。もう一度お試しください。",
+    "categoryVietlish": "直訳表現",
+    "categoryGrammar": "文法",
+    "categoryWordChoice": "語彙選択",
+    "categoryCohesion": "つながり",
+    "tapHint": "色付きの部分をタップすると解説を確認できます。",
+    "openDiffButton": "AI差分添削を見る",
+    "loadError": "現在、AIライティング比較を生成できません。"
+  },
+  "weeklyRecap": {
+    "bannerBadge": "週間AIレポート",
+    "bannerTitle": "週間学習レポート",
+    "bannerSubtitle": "最も伸びたスキル、よくあるミスTop3、5問ミニクイズを確認。",
+    "bannerCta": "レポートを見る",
+    "screenTitle": "週間学習レポート",
+    "periodLabel": "{week}週 ({start} – {end})",
+    "weeklyXp": "週間XP",
+    "streakDays": "連続日数",
+    "wordsReviewed": "復習単語",
+    "activeDays": "学習日数",
+    "card1Title": "今週最も伸びたスキル",
+    "mostImprovedBadge": "急成長",
+    "beforeLabel": "先週",
+    "afterLabel": "現在",
+    "deltaLabel": "変化",
+    "noHistoryYet": "基準週",
+    "allSkillsComparison": "6スキル比較",
+    "card2Title": "克服したいミスTop 3",
+    "mistakeCountBadge": "{count}回",
+    "sampleLabel": "最近の例",
+    "quickTipLabel": "ワンポイント",
+    "emptyErrorsTitle": "今週は繰り返しミスがありません！",
+    "emptyErrorsSubtitle": "5問のミニクイズで重要文法を確認できます。",
+    "ctaStartQuiz": "3つのミスを攻略 (5問ミニクイズ)",
+    "ctaStartPracticeQuiz": "5問ミニクイズを始める",
+    "quizTitle": "週間弱点攻略クイズ",
+    "questionProgress": "問題 {current}/{total}",
+    "fillBlankHint": "英語で入力してください...",
+    "previous": "前へ",
+    "next": "次へ",
+    "submitQuiz": "提出して採点",
+    "submitting": "採点中...",
+    "resultTitle": "クイズ結果",
+    "scoreLabel": "{correct}/{total} 問正解",
+    "xpEarned": "+{xp} XP 獲得",
+    "mistakesResolved": "ミスノート {count}件を更新しました",
+    "yourAnswer": "あなたの回答",
+    "correctAnswer": "正解",
+    "explanationLabel": "解説",
+    "ruleLabel": "覚え方ルール",
+    "backToRecap": "週間レポートへ戻る",
+    "retakeQuiz": "新しい5問に挑戦",
+    "loadError": "週間レポートを読み込めませんでした。",
+    "blankAnswer": "（未回答）",
+    "answeredCount": "回答済み {answered}/{total}"
   }
 }

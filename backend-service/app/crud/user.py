@@ -12,6 +12,11 @@ from app.models.gamification import UserFollowing
 class UserCRUD:
     @staticmethod
     async def get_by_id(db: AsyncSession, user_id: UUID | str) -> Optional[User]:
+        if isinstance(user_id, str):
+            try:
+                user_id = UUID(user_id)
+            except (ValueError, TypeError):
+                return None
         result = await db.execute(select(User).where(User.id == user_id))
         return result.scalar_one_or_none()
 

@@ -314,16 +314,19 @@ class ProficiencyCard extends StatelessWidget {
     );
   }
 
-  /// Map 6 backend skill scores to 5 display dimensions
+  /// Map 6 backend skill scores (`0..100`) to 5 normalized (`0..1`) dimensions
   Map<String, double> _mapToDisplayDimensions(
     Map<SkillType, SkillScore> skills,
   ) {
-    final speaking = skills[SkillType.speaking]?.score ?? 0;
-    final listening = skills[SkillType.listening]?.score ?? 0;
-    final vocabulary = skills[SkillType.vocabulary]?.score ?? 0;
-    final grammar = skills[SkillType.grammar]?.score ?? 0;
-    final reading = skills[SkillType.reading]?.score ?? 0;
-    final writing = skills[SkillType.writing]?.score ?? 0;
+    double norm(SkillType t) =>
+        ((skills[t]?.score ?? 0) / 100.0).clamp(0.0, 1.0);
+
+    final speaking = norm(SkillType.speaking);
+    final listening = norm(SkillType.listening);
+    final vocabulary = norm(SkillType.vocabulary);
+    final grammar = norm(SkillType.grammar);
+    final reading = norm(SkillType.reading);
+    final writing = norm(SkillType.writing);
 
     return {
       'Pronunciation': speaking,

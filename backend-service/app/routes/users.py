@@ -5,6 +5,7 @@ User Routes
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
+from uuid import UUID
 
 from datetime import UTC, datetime
 
@@ -104,8 +105,8 @@ async def get_current_user_profile(
         numeric_level=current_user.numeric_level or 1,
         proficiency_level=current_user.level or "A1"
     )
-    apply_rank_info_to_user(current_user, rank_info)
-    await db.commit()
+    if apply_rank_info_to_user(current_user, rank_info):
+        await db.commit()
     
     return _serialize_user_response(current_user)
 
@@ -205,7 +206,7 @@ async def search_users(
 
 @router.get("/{user_id}", response_model=UserResponse)
 async def get_user_by_id(
-    user_id: str,
+    user_id: UUID,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -274,8 +275,8 @@ async def get_user_level_full(
         numeric_level=level_info.numeric_level,
         proficiency_level=current_user.level
     )
-    apply_rank_info_to_user(current_user, rank_info)
-    await db.commit()
+    if apply_rank_info_to_user(current_user, rank_info):
+        await db.commit()
     
     return ApiResponse(
         success=True,

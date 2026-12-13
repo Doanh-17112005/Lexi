@@ -19,7 +19,7 @@ def get_wiktionary_translations(word):
                     translations = {}
                     for lang_code in ['ja', 'ko', 'zh', 'fr', 'es', 'vi']:
                         # Regex to match the translation macro
-                        pattern = rf'\{\{t[+ø-]?\|{lang_code}\|([^}}|]+)'
+                        pattern = rf'\{{\{{t[+ø-]?\|{lang_code}\|([^}}|]+)'
                         matches = re.findall(pattern, content)
                         if matches:
                             # Clean up and get unique translations

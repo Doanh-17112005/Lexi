@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:lexilingo_app/features/gamification/presentation/providers/gamification_provider.dart';
 import 'package:lexilingo_app/features/gamification/domain/entities/wallet.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 
 /// Wallet Screen
 /// Displays gem balance and transaction history
@@ -27,7 +28,10 @@ class _WalletScreenState extends State<WalletScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
     return Scaffold(
+      backgroundColor: isWinter ? Colors.transparent : null,
       body: Consumer<GamificationProvider>(
         builder: (context, provider, child) {
           return CustomScrollView(
@@ -38,13 +42,18 @@ class _WalletScreenState extends State<WalletScreen> {
                 pinned: true,
                 flexibleSpace: FlexibleSpaceBar(
                   background: Container(
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [
-                          Color(0xFF6D28D9),
-                          Color(0xFF8B5CF6),
-                          Color(0xFFA78BFA),
-                        ],
+                        colors: isWinter
+                            ? [
+                                u.midnightBlue,
+                                Color.lerp(u.midnightBlue, u.pineGreen, 0.45)!,
+                              ]
+                            : const [
+                                Color(0xFF6D28D9),
+                                Color(0xFF8B5CF6),
+                                Color(0xFFA78BFA),
+                              ],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -57,29 +66,38 @@ class _WalletScreenState extends State<WalletScreen> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            // Gem icon
-                            Container(
-                              width: 64,
-                              height: 64,
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceLight.withValues(
-                                  alpha: 0.18,
-                                ),
-                                shape: BoxShape.circle,
-                                border: Border.all(
+                            if (isWinter) ...[
+                              const OtterMascotWidget(
+                                expression: OtterExpression.happy,
+                                santaCostume: true,
+                                size: 48,
+                              ),
+                              const SizedBox(height: 8),
+                            ] else ...[
+                              // Gem icon
+                              Container(
+                                width: 64,
+                                height: 64,
+                                decoration: BoxDecoration(
                                   color: AppColors.surfaceLight.withValues(
-                                    alpha: 0.35,
+                                    alpha: 0.18,
                                   ),
-                                  width: 1.5,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: AppColors.surfaceLight.withValues(
+                                      alpha: 0.35,
+                                    ),
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.diamond_rounded,
+                                  color: AppColors.surfaceLight,
+                                  size: 34,
                                 ),
                               ),
-                              child: const Icon(
-                                Icons.diamond_rounded,
-                                color: AppColors.surfaceLight,
-                                size: 34,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
+                              const SizedBox(height: 10),
+                            ],
                             // Balance — animates to the new total on change
                             // (no key: lets it tween from the old value, not
                             // reset to 0, so top-ups read as a smooth count).

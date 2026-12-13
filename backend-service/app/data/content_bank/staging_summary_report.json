@@ -1,0 +1,167 @@
+{
+  "schema_version": "1.0.0",
+  "run_id": "4a801a403e9a",
+  "generated_at": "2026-11-26T18:49:08.158160+00:00",
+  "total_candidates": 5880,
+  "accepted_count": 5880,
+  "rejected_count": 0,
+  "near_duplicates_rejected": 0,
+  "beta_targets": {
+    "vocabulary": {
+      "target": 1500,
+      "staged": 1740,
+      "met": true
+    },
+    "sentence": {
+      "target": 2000,
+      "staged": 2040,
+      "met": true
+    },
+    "grammar": {
+      "target": 1000,
+      "staged": 1020,
+      "met": true
+    },
+    "speaking": {
+      "target": 500,
+      "staged": 504,
+      "met": true
+    },
+    "listening": {
+      "target": 150,
+      "staged": 156,
+      "met": true
+    },
+    "reading": {
+      "target": 100,
+      "staged": 108,
+      "met": true
+    },
+    "writing": {
+      "target": 100,
+      "staged": 108,
+      "met": true
+    },
+    "dialogue": {
+      "target": 200,
+      "staged": 204,
+      "met": true
+    }
+  },
+  "by_content_type": {
+    "vocabulary": 1740,
+    "sentence": 2040,
+    "grammar": 1020,
+    "speaking": 504,
+    "listening": 156,
+    "reading": 108,
+    "writing": 108,
+    "dialogue": 204
+  },
+  "by_cefr": {
+    "A1": 1807,
+    "A2": 1599,
+    "B1": 1000,
+    "B2": 670,
+    "C1": 426,
+    "C2": 378
+  },
+  "by_type_cefr": {
+    "dialogue": {
+      "A1": 54,
+      "A2": 50,
+      "B1": 36,
+      "B2": 30,
+      "C1": 18,
+      "C2": 16
+    },
+    "grammar": {
+      "A1": 280,
+      "A2": 260,
+      "B1": 200,
+      "B2": 140,
+      "C1": 80,
+      "C2": 60
+    },
+    "listening": {
+      "A1": 36,
+      "A2": 36,
+      "B1": 24,
+      "B2": 24,
+      "C1": 18,
+      "C2": 18
+    },
+    "reading": {
+      "A1": 24,
+      "A2": 24,
+      "B1": 18,
+      "B2": 18,
+      "C1": 12,
+      "C2": 12
+    },
+    "sentence": {
+      "A1": 720,
+      "A2": 620,
+      "B1": 320,
+      "B2": 200,
+      "C1": 100,
+      "C2": 80
+    },
+    "speaking": {
+      "A1": 120,
+      "A2": 120,
+      "B1": 96,
+      "B2": 72,
+      "C1": 48,
+      "C2": 48
+    },
+    "vocabulary": {
+      "A1": 549,
+      "A2": 465,
+      "B1": 288,
+      "B2": 168,
+      "C1": 138,
+      "C2": 132
+    },
+    "writing": {
+      "A1": 24,
+      "A2": 24,
+      "B1": 18,
+      "B2": 18,
+      "C1": 12,
+      "C2": 12
+    }
+  },
+  "by_topic": {
+    "daily": 2319,
+    "business": 806,
+    "general": 1207,
+    "science": 497,
+    "travel": 624,
+    "technology": 427
+  },
+  "qa_policy": "All staged records strictly maintain qa_status='NEEDS_REVIEW' and publication_status='DRAFT'.",
+  "quality_checks_passed": true,
+  "rejected_samples": [],
+  "speaking_mode_counts": {
+    "read_aloud": 42,
+    "repeat_after_audio": 42,
+    "shadowing": 42,
+    "answer_questions": 42,
+    "describe_pictures": 42,
+    "story_retelling": 42,
+    "situational_conversation": 42,
+    "free_speaking": 42,
+    "roleplay": 42,
+    "interview": 42,
+    "presentation": 42,
+    "debate": 42
+  },
+  "all_12_speaking_modes_covered": true,
+  "grammar_exercise_type_counts": {
+    "mcq": 255,
+    "fill_blank": 255,
+    "error_correction": 255,
+    "sentence_transform": 255
+  }
+}

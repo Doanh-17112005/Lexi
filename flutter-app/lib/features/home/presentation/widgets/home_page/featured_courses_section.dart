@@ -336,12 +336,14 @@ class _CourseCard extends StatelessWidget {
                     // Info chips row
                     Row(
                       children: [
-                        _InfoChip(
-                          icon: Icons.menu_book_rounded,
-                          label: 'profile.lessonsCount'.tr(
-                            namedArgs: {'count': '${course.totalLessons}'},
+                        Flexible(
+                          child: _InfoChip(
+                            icon: Icons.menu_book_rounded,
+                            label: 'profile.lessonsCount'.tr(
+                              namedArgs: {'count': '${course.totalLessons}'},
+                            ),
+                            color: AppColorRoles.primary(isDark),
                           ),
-                          color: AppColorRoles.primary(isDark),
                         ),
                         const SizedBox(width: 8),
                         _InfoChip(
@@ -355,7 +357,10 @@ class _CourseCard extends StatelessWidget {
                     // Action button
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         color: levelColor,
                         borderRadius: BorderRadius.circular(14),
@@ -371,14 +376,18 @@ class _CourseCard extends StatelessWidget {
                             size: 20,
                             color: AppColors.surfaceLight,
                           ),
-                          SizedBox(width: 8),
-                          Text(
-                            'home.startLearning'.tr(),
-                            style: TextStyle(
-                              color: AppColors.surfaceLight,
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.3,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'home.startLearning'.tr(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.surfaceLight,
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.3,
+                              ),
                             ),
                           ),
                         ],
@@ -484,12 +493,16 @@ class _InfoChip extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: color),
           const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: color,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
             ),
           ),
         ],

@@ -6,7 +6,10 @@ import { getDashboardKPIs, getUserGrowth } from "./analyticsApi";
 import { getDashboardStats } from "./rbacApi";
 import {
   bulkUserAction,
+  getRoleColor,
+  getRoleLabel,
   getUsers,
+  normalizeRoleTier,
   permanentlyDeleteUser,
   updateUserRole,
   updateUserStatus,
@@ -447,5 +450,24 @@ describe("Super Admin QA fixture flows (isolated, zero live DB)", () => {
     const roleRes = await updateUserRole("admin-2", { level: 1 });
     expect(roleRes.new_level).toBe(1);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ level: 1 });
+  });
+
+  it("8. normalizeRoleTier & getRoleLabel handle canonical (0/1/2) and legacy (50/100) role levels", () => {
+    expect(normalizeRoleTier(0, "user")).toBe(0);
+    expect(normalizeRoleTier(1, "admin")).toBe(1);
+    expect(normalizeRoleTier(50, "admin")).toBe(1);
+    expect(normalizeRoleTier(2, "super_admin")).toBe(2);
+    expect(normalizeRoleTier(100, "super_admin")).toBe(2);
+    expect(normalizeRoleTier(99, "super_admin")).toBe(2);
+
+    expect(getRoleLabel(100, "super_admin")).toBe("Super Admin");
+    expect(getRoleLabel(50, "admin")).toBe("Admin");
+    expect(getRoleLabel(0, "user")).toBe("User");
+    expect(getRoleLabel(100)).toBe("Super Admin");
+    expect(getRoleLabel(50)).toBe("Admin");
+
+    expect(getRoleColor(100, "super_admin")).toBe("red");
+    expect(getRoleColor(50, "admin")).toBe("blue");
+    expect(getRoleColor(0, "user")).toBe("default");
   });
 });

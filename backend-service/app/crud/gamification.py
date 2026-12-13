@@ -17,7 +17,6 @@ from app.models.gamification import (
 )
 from app.models.user import User
 from app.crud.leaderboard import competition_rank
-from app.core.cache import build_cache_key, delete_cached
 
 
 # ============================================================================

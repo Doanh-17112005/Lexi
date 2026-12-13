@@ -912,3 +912,68 @@ class TestProxyEndpoints:
         assert response.content == b"Chapter 1: Once upon a time..."
         assert response.headers["content-type"] == "text/plain; charset=utf-8"
         assert "max-age=86400" in response.headers["cache-control"]
+
+
+class TestBrowseBooksFallback:
+    """Tests for GET /books/browse curated fallback when external providers return empty."""
+
+    @pytest.mark.asyncio
+    async def test_browse_a1_falls_back_to_curated_when_external_empty(self, no_db_client: AsyncClient):
+        async def simulate_cache_failure(**kwargs):
+            # Invoke the wrapped fetch_fn with empty external response to verify it triggers fallback
+            await kwargs["fetch_fn"]()
+
+        with patch("app.routes.books._fetch_books", new_callable=AsyncMock, return_value={"books": []}), patch(
+            "app.routes.books.APICacheService"
+        ) as MockCache:
+            mock_cache = AsyncMock()
+            mock_cache.get_or_fetch.side_effect = simulate_cache_failure
+            MockCache.return_value = mock_cache
+
+            response = await no_db_client.get(f"{BASE}/browse?level=A1")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["source"] == "curated_fallback"
+        assert data["level"] == "A1"
+        assert data["total"] >= 4
+        assert len(data["books"]) == data["total"]
+
+    @pytest.mark.asyncio
+    async def test_proxy_image_returns_generated_png_on_upstream_503(self, no_db_client: AsyncClient):
+        target_url = "https://www.gutenberg.org/cache/epub/2591/pg2591.cover.medium.jpg"
+
+        with patch("app.routes.books.httpx.AsyncClient") as mock_client_class, patch(
+            "app.routes.books.safe_get", new_callable=AsyncMock
+        ) as mock_safe_get:
+            mock_client_class.return_value.__aenter__.return_value = MagicMock()
+            mock_resp = MagicMock()
+            mock_resp.status_code = 503
+            mock_resp.content = b""
+            mock_safe_get.return_value = mock_resp
+
+            response = await no_db_client.get(f"{BASE}/proxy/image?url={target_url}")
+
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "image/png"
+        assert response.headers.get("x-cover-source") == "generated_fallback"
+        assert response.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+    @pytest.mark.asyncio
+    async def test_proxy_text_returns_bundled_chapters_on_upstream_timeout(self, no_db_client: AsyncClient):
+        import httpx
+
+        target_url = "https://www.gutenberg.org/cache/epub/2591/pg2591.txt"
+
+        with patch("app.routes.books.httpx.AsyncClient") as mock_client_class, patch(
+            "app.routes.books.safe_get", new_callable=AsyncMock
+        ) as mock_safe_get:
+            mock_client_class.return_value.__aenter__.return_value = MagicMock()
+            mock_safe_get.side_effect = httpx.ReadTimeout("timed out")
+
+            response = await no_db_client.get(f"{BASE}/proxy/text?url={target_url}")
+
+        assert response.status_code == 200
+        assert "text/plain" in response.headers["content-type"]
+        assert response.headers.get("x-book-source") == "bundled_public_domain_fallback"
+        assert "THE GOLDEN BIRD" in response.text

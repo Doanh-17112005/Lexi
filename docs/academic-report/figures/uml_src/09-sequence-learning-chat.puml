@@ -1,0 +1,59 @@
+﻿@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam dpi 200
+
+actor "Học viên" as Learner
+participant "Flutter Web" as Client
+participant "Backend FastAPI\n(:8000)" as Backend
+participant "AI Service\n(:8001)" as AISvc
+database "PostgreSQL và Redis" as DB
+participant "Cloud LLM\n(Gemini / Groq)" as LLM
+
+== 1. Đăng nhập và Khởi tạo phiên ==
+Learner -> Client : Nhập email và mật khẩu
+Client -> Backend : POST /api/v1/auth/login
+Backend -> DB : Kiểm tra User và Role và Lưu RefreshToken
+Backend --> Client : Trả Access JWT và Refresh Token
+
+== 2. Thực hiện Mini-game / Bài học ==
+Learner -> Client : Mở Grammar Quiz và Trả lời
+Client -> Backend : POST /api/v1/games/grammar-quiz
+Backend -> DB : Truy vấn question_bank và content_bank_items
+Backend --> Client : Trả danh sách câu hỏi và session_id
+Learner -> Client : Nộp kết quả hoàn thành
+Client -> Backend : POST /api/v1/games/sessions/{id}/complete
+Backend -> DB : Lưu GameSession, XP, Streak, Proficiency và Achievements
+Backend --> Client : HTTP 200 kèm điểm XP và giải thích tiếng Việt
+
+== 3. Trò chuyện trợ lý AI Lexi Smart Auto ==
+Learner -> Client : Gửi tin nhắn hội thoại
+Client -> AISvc : POST /api/v1/lexi/stream
+AISvc -> AISvc : Định tuyến ý định (Free Chat / Translator / Tutor)
+AISvc -> LLM : Gọi mô hình sinh phản hồi theo ngữ cảnh
+LLM --> AISvc : Trả luồng token và gợi ý sửa lỗi
+AISvc --> Client : Stream SSE phản hồi về giao diện
+alt Khi AI Service gặp sự cố
+  Client -> Backend : POST /api/v1/lexi-fallback/chat
+  Backend -> LLM : Circuit breaker fallback sang Groq/Gemini
+  Backend --> Client : Trả phản hồi an toàn không gián đoạn
+end
+
+== 4. Chấm AI Writing Diff View và Lưu Sổ lỗi sai ==
+Learner -> Client : Nộp bài viết ở Writing Studio / IELTS
+Client -> Backend : POST /api/v1/writing/diff-review (JWT, target B2/C1)
+Backend -> AISvc : Ủy quyền phân tích câu qua ai_safety và QuotaGuard
+AISvc -> LLM : Yêu cầu JSON diffs theo Pydantic schema
+alt LLM phản hồi hợp lệ
+  LLM --> AISvc : Trả original_text, upgraded_text, diffs tiếng Việt
+else Vượt quota 429 hoặc timeout
+  AISvc -> AISvc : Fallback Groq hoặc phân tích xác định nội bộ
+end
+AISvc --> Backend : Trả cấu trúc diff đã làm sạch dữ liệu nhạy cảm
+Backend --> Client : Hiển thị Inline Diff và Song song Gốc vs. B2/C1
+Learner -> Client : Bấm Lưu cụm lỗi vào Sổ lỗi sai
+Client -> Backend : POST /api/v1/writing/diff-review/save-mistake
+Backend -> DB : Lưu mistake_notebook_entries và trả attempt_count
+@enduml
+

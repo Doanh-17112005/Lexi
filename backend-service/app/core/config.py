@@ -197,11 +197,11 @@ class Settings(BaseSettings):
                 if self.LEARNER_STATE_INTERNAL_TOKEN_PREVIOUS_EXPIRES_AT is None:
                     raise ValueError("previous learner-state token requires an expiry")
 
-        if self.FIREBASE_CREDENTIALS_FILE:
-            resolved = (PROJECT_ROOT / self.FIREBASE_CREDENTIALS_FILE).resolve()
+        if self.firebase_credentials_file:
+            resolved = (PROJECT_ROOT / self.firebase_credentials_file).resolve()
             if PROJECT_ROOT.resolve() in resolved.parents or resolved == PROJECT_ROOT.resolve():
                 raise ValueError(
-                    "FIREBASE_CREDENTIALS_FILE must not point inside the project source "
+                    "Firebase credentials file must not point inside the project source "
                     "tree in production — use a runtime secret mount and an absolute path "
                     "outside the repo (e.g. /run/secrets/firebase.json)"
                 )
@@ -304,6 +304,13 @@ class Settings(BaseSettings):
     FIREBASE_CREDENTIALS_JSON: str | None = None
     # Option 2: Path to service account JSON file (recommended)
     FIREBASE_CREDENTIALS_FILE: str | None = None
+    # Backwards-compatible alias used by existing local environments.
+    FIREBASE_CREDENTIALS_PATH: str | None = None
+
+    @property
+    def firebase_credentials_file(self) -> str | None:
+        """Return the configured service-account path without exposing it."""
+        return self.FIREBASE_CREDENTIALS_FILE or self.FIREBASE_CREDENTIALS_PATH
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"

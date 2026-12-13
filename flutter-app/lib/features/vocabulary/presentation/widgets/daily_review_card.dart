@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
 import 'package:lexilingo_app/core/widgets/game_icon.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
+import 'package:lexilingo_app/features/vocabulary/data/services/flashcard_status_service.dart';
 import 'package:lexilingo_app/features/vocabulary/domain/repositories/vocabulary_repository.dart';
 import 'package:lexilingo_app/features/vocabulary/presentation/providers/flashcard_provider.dart';
 import 'package:lexilingo_app/features/vocabulary/presentation/providers/quiz_provider.dart';
@@ -97,6 +99,17 @@ class _DailyReviewCardState extends State<DailyReviewCard> {
               ),
               const SizedBox(height: 16),
               _ReviewModeTile(
+                icon: Icons.history_edu_rounded,
+                title: 'Xem lại nội dung đã học hôm nay',
+                subtitle:
+                    'Xem toàn bộ từ vựng và bài đã ôn trong ngày hôm nay',
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _openTodayReviewList();
+                },
+              ),
+              const SizedBox(height: 12),
+              _ReviewModeTile(
                 icon: Icons.quiz_rounded,
                 title: 'vocabQuiz.modeQuizTitle'.tr(),
                 subtitle: 'vocabQuiz.modeQuizSubtitle'.tr(),
@@ -122,74 +135,199 @@ class _DailyReviewCardState extends State<DailyReviewCard> {
     );
   }
 
-  void _handleCardTap() {
-    if (_isLoading) return;
-    if (_dueCount > 0) {
-      _startReview();
-      return;
-    }
+  Future<void> _openTodayReviewList() async {
+    final localItems = await FlashcardStatusService.getTodayLearnedItems();
+    final now = DateTime.now();
+    final todayItems = <Map<String, dynamic>>[...localItems];
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('home.allCaughtUpMessage'.tr()),
-        duration: const Duration(seconds: 2),
+    try {
+      final collectionRes = await vocab_di
+          .getIt<VocabularyRepository>()
+          .getUserCollection(limit: 100);
+      collectionRes.fold((_) {}, (list) {
+        for (final uv in list) {
+          final reviewed = uv.lastReviewedAt;
+          if (reviewed != null &&
+              reviewed.year == now.year &&
+              reviewed.month == now.month &&
+              reviewed.day == now.day) {
+            final already = todayItems.any((e) => e['id'] == uv.vocabularyId);
+            if (!already) {
+              todayItems.add({
+                'id': uv.vocabularyId,
+                'title': uv.word ?? 'Từ vựng #${uv.vocabularyId.substring(0, uv.vocabularyId.length.clamp(0, 6))}',
+                'subtitle': 'Lần ôn: ${uv.repetitions ?? 0} • Trạng thái: ${uv.status.name}',
+                'type': 'vocabulary',
+                'timestamp': reviewed.toIso8601String(),
+              });
+            }
+          }
+        }
+      });
+    } catch (_) {}
+
+    if (!mounted) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.65,
+        maxChildSize: 0.9,
+        minChildSize: 0.4,
+        builder: (_, scrollController) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Nội dung đã học hôm nay',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: todayItems.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'Bạn chưa ôn từ vựng hoặc bài học nào hôm nay.\nHãy bắt đầu ngay bên dưới nhé!',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.grey),
+                        ),
+                      )
+                    : ListView.separated(
+                        controller: scrollController,
+                        itemCount: todayItems.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (_, index) {
+                          final item = todayItems[index];
+                          return ListTile(
+                            leading: const CircleAvatar(
+                              child: Icon(Icons.check_rounded, size: 18),
+                            ),
+                            title: Text(
+                              item['title']?.toString() ?? '',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: Text(item['subtitle']?.toString() ?? ''),
+                          );
+                        },
+                      ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _startFlashcards();
+                      },
+                      icon: const Icon(Icons.style_rounded, size: 18),
+                      label: const Text('Ôn lại Flashcard'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _startQuiz();
+                      },
+                      icon: const Icon(Icons.quiz_rounded, size: 18),
+                      label: const Text('Làm Quiz lại'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
+  void _handleCardTap() {
+    if (_isLoading) return;
+    _startReview();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = AppColorRoles.primary(isDark);
+    final u = context.universe;
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: _handleCardTap,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                isDark ? accent : AppColors.primary,
-                isDark
-                    ? AppColorRoles.primaryDeep(true)
-                    : const Color(0xFF0D6ABD),
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+            color: u.surface,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: u.isChristmasWinter
+                  ? u.warmGold.withValues(alpha: 0.42)
+                  : u.teal.withValues(alpha: 0.42),
+              width: 1.5,
             ),
-            borderRadius: BorderRadius.circular(20),
             boxShadow: [
               BoxShadow(
-                color: (isDark ? accent : AppColors.primary).withValues(
-                  alpha: 0.3,
-                ),
-                blurRadius: 12,
+                color: u.shadowColor,
+                blurRadius: 16,
                 offset: const Offset(0, 6),
               ),
             ],
           ),
           child: Row(
             children: [
-              // Icon
-              Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.surface.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(16),
+              // Icon / Winter Mascot
+              if (u.isChristmasWinter)
+                WinterProgressRing(
+                  progress: _dueCount == 0 ? 1.0 : 0.45,
+                  size: 52,
+                  strokeWidth: 4.5,
+                  progressColor: u.pineGreen,
+                  centerChild: OtterMascotWidget(
+                    expression: _dueCount > 0
+                        ? OtterExpression.encouraging
+                        : OtterExpression.celebrating,
+                    santaCostume: true,
+                    size: 32,
+                  ),
+                )
+              else
+                Container(
+                  width: 50,
+                  height: 50,
+                  decoration: BoxDecoration(
+                    color: u.tealContainer,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const AppGameIcon(
+                    GameIcon.flashcards,
+                    size: 26,
+                  ),
                 ),
-                child: const AppGameIcon(
-                  GameIcon.flashcards,
-                  size: 32,
-                ),
-              ),
 
-              const SizedBox(width: 16),
+              const SizedBox(width: 14),
 
               // Content
               Expanded(
@@ -198,19 +336,20 @@ class _DailyReviewCardState extends State<DailyReviewCard> {
                   children: [
                     Text(
                       'home.dailyReview'.tr(),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.surface,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: u.textPrimary,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                     const SizedBox(height: 4),
                     _isLoading
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 100,
                             child: LinearProgressIndicator(
-                              backgroundColor: Colors.white24,
-                              valueColor: AlwaysStoppedAnimation(Colors.white),
+                              backgroundColor: u.surfaceAlt,
+                              valueColor: AlwaysStoppedAnimation(u.teal),
                             ),
                           )
                         : Text(
@@ -219,38 +358,40 @@ class _DailyReviewCardState extends State<DailyReviewCard> {
                                     namedArgs: {'count': '$_dueCount'},
                                   )
                                 : 'home.allCaughtUpTapToCheck'.tr(),
-                            style: TextStyle(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.surface.withValues(alpha: 0.9),
-                              fontSize: 14,
-                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: u.textSecondary,
+                                  fontSize: 13,
+                                ),
                           ),
                   ],
                 ),
               ),
 
-              // Button
-              if (!_isLoading && _dueCount > 0)
-                Material(
-                  color: Theme.of(context).colorScheme.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  child: InkWell(
-                    onTap: _handleCardTap,
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
-                      ),
-                      child: Text(
-                        'home.startReview'.tr(),
-                        style: const TextStyle(
-                          color: AppColors.slate900,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+              const SizedBox(width: 12),
+
+              // Button (always accessible, even after completing today's due items)
+              if (!_isLoading)
+                FilledButton(
+                  onPressed: _handleCardTap,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: u.teal,
+                    foregroundColor: u.onTeal,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 11,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    _dueCount > 0 ? 'home.startReview'.tr() : 'Xem lại',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),

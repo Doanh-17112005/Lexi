@@ -2,6 +2,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:lexilingo_app/core/widgets/quick_save_selection_area.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/chat/presentation/widgets/markdown_message_content.dart';
 import 'package:lexilingo_app/features/lexi_chat/domain/entities/lexi_message.dart';
 import 'package:lexilingo_app/features/lexi_chat/presentation/widgets/lexi_course_suggestions.dart';
@@ -16,6 +17,10 @@ import 'package:lexilingo_app/features/voice/presentation/widgets/pronunciation_
 class LexiDialogueBubble extends StatelessWidget {
   final LexiMessage message;
   final VoidCallback? onPlayAudio;
+  final VoidCallback? onStopAudio;
+  final VoidCallback? onToggleMute;
+  final bool isPlayingAudio;
+  final bool ttsEnabled;
   final VoidCallback? onShowCorrections;
   final VoidCallback? onPronunciationScoreTap;
   final ValueChanged<LexiSuggestedPractice>? onSuggestedPracticeTap;
@@ -25,6 +30,10 @@ class LexiDialogueBubble extends StatelessWidget {
     super.key,
     required this.message,
     this.onPlayAudio,
+    this.onStopAudio,
+    this.onToggleMute,
+    this.isPlayingAudio = false,
+    this.ttsEnabled = true,
     this.onShowCorrections,
     this.onPronunciationScoreTap,
     this.onSuggestedPracticeTap,
@@ -40,6 +49,8 @@ class LexiDialogueBubble extends StatelessWidget {
 
   Widget _buildLexiBubble(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -50,6 +61,12 @@ class LexiDialogueBubble extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              OtterMascotWidget(
+                expression: OtterExpression.happy,
+                santaCostume: u.isChristmasWinter,
+                size: 18,
+              ),
+              const SizedBox(width: 5),
               Text(
                 'lexiChat.title'.tr(),
                 style: TextStyle(
@@ -122,6 +139,7 @@ class LexiDialogueBubble extends StatelessWidget {
               LexiCourseSuggestions(courses: message.suggestedCourses),
               // Action buttons row
               if (message.hasAudio ||
+                  isPlayingAudio ||
                   onShowCorrections != null ||
                   message.suggestedPractice != null)
                 Padding(
@@ -130,12 +148,34 @@ class LexiDialogueBubble extends StatelessWidget {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      if (message.hasAudio)
+                      if (message.hasAudio || isPlayingAudio)
                         _buildActionChip(
                           context,
-                          icon: Icons.volume_up_rounded,
-                          label: 'lexiChat.listenButton'.tr(),
-                          onTap: onPlayAudio,
+                          icon: isPlayingAudio
+                              ? Icons.stop_circle_rounded
+                              : Icons.volume_up_rounded,
+                          label: isPlayingAudio
+                              ? (isVi ? 'Dừng nghe' : 'Stop')
+                              : 'lexiChat.listenButton'.tr(),
+                          color: isPlayingAudio ? AppColors.errorBright : null,
+                          onTap: isPlayingAudio
+                              ? (onStopAudio ?? onPlayAudio)
+                              : onPlayAudio,
+                        ),
+                      if ((message.hasAudio || isPlayingAudio) &&
+                          onToggleMute != null)
+                        _buildActionChip(
+                          context,
+                          icon: ttsEnabled
+                              ? Icons.volume_off_rounded
+                              : Icons.notifications_off_outlined,
+                          label: ttsEnabled
+                              ? (isVi ? 'Tắt giọng đọc' : 'Mute voice')
+                              : (isVi ? 'Đã tắt tiếng' : 'Voice muted'),
+                          color: ttsEnabled
+                              ? (isDark ? Colors.white70 : AppColors.textGrey)
+                              : AppColors.errorBright,
+                          onTap: onToggleMute,
                         ),
                       if (onShowCorrections != null)
                         _buildActionChip(

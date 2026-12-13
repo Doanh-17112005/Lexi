@@ -21,16 +21,23 @@ class UserVocabularyModel extends UserVocabularyEntity {
     super.notes,
     required super.addedAt,
     super.word,
+    super.definition,
+    super.vietnameseTranslation,
+    super.pronunciation,
   });
 
   /// Create from JSON (API response)
   factory UserVocabularyModel.fromJson(Map<String, dynamic> json) {
     final vocabularyItem = json['vocabulary'] as Map<String, dynamic>?;
+    final rawTranslation = vocabularyItem?['translation'];
+    final viTranslation = rawTranslation is Map
+        ? rawTranslation['vi'] as String?
+        : null;
     return UserVocabularyModel(
       id: json['id'] as String,
       userId: json['user_id'] as String,
       vocabularyId: json['vocabulary_id'] as String,
-      status: _parseStatus(json['status'] as String),
+      status: parseStatus(json['status'] as String?),
       easeFactor: (json['ease_factor'] as num?)?.toDouble() ?? 2.5,
       interval: (json['interval'] as int?) ?? 1,
       repetitions: (json['repetitions'] as int?) ?? 0,
@@ -46,6 +53,9 @@ class UserVocabularyModel extends UserVocabularyEntity {
       notes: json['notes'] as String?,
       addedAt: DateTime.parse(json['added_at'] as String),
       word: vocabularyItem?['word'] as String?,
+      definition: vocabularyItem?['definition'] as String?,
+      vietnameseTranslation: viTranslation,
+      pronunciation: vocabularyItem?['pronunciation'] as String?,
     );
   }
 
@@ -91,12 +101,15 @@ class UserVocabularyModel extends UserVocabularyEntity {
       notes: notes,
       addedAt: addedAt,
       word: word,
+      definition: definition,
+      vietnameseTranslation: vietnameseTranslation,
+      pronunciation: pronunciation,
     );
   }
 
   /// Parse status from string
-  static VocabularyStatus _parseStatus(String status) {
-    switch (status.toLowerCase()) {
+  static VocabularyStatus parseStatus(String? status) {
+    switch ((status ?? '').toLowerCase()) {
       case 'learning':
         return VocabularyStatus.learning;
       case 'reviewing':

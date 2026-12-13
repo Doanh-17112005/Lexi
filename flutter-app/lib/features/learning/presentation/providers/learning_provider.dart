@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:lexilingo_app/core/services/analytics_service.dart';
 import 'package:lexilingo_app/core/error/failures.dart';
 import 'package:lexilingo_app/core/services/rating_service.dart';
+import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
 import 'package:lexilingo_app/features/learning/domain/entities/course_roadmap.dart';
 import 'package:lexilingo_app/features/learning/domain/entities/lesson_attempt.dart';
 import 'package:lexilingo_app/features/learning/domain/entities/answer_response.dart';
@@ -85,6 +86,7 @@ class LearningProvider with ChangeNotifier {
   Map<int, String> _draftAnswers = {};
   Map<int, bool> _answerResults = {};
   Map<int, AnswerResponse> _answerResponses = {};
+  Set<int> _flaggedForReview = {};
   bool _isLoading = false;
   String? _error;
   bool _isContentUnavailable = false;
@@ -179,9 +181,18 @@ class LearningProvider with ChangeNotifier {
       contentResult.fold(
         (failure) {
           _error = failure.message;
-          _isContentUnavailable = failure is ConflictFailure;
+          final lower = failure.message.toLowerCase();
+          _isContentUnavailable =
+              failure is ConflictFailure ||
+              (failure is PermissionFailure &&
+                  (lower.contains('not published') || lower.contains('draft')));
         },
         (lesson) {
+          if (lesson.exercises.isEmpty) {
+            _error = 'No exercises available';
+            _isContentUnavailable = true;
+            return;
+          }
           _currentLesson = lesson;
           if (lesson.grammarTheory != null) {
             _theoryViewed = lesson.theoryViewed;
@@ -198,6 +209,7 @@ class LearningProvider with ChangeNotifier {
       _draftAnswers = {};
       _answerResults = {};
       _answerResponses = {};
+      _flaggedForReview = {};
       _xpEarned = 0;
       _exerciseStartTime = DateTime.now();
       _isLoading = false;
@@ -322,6 +334,57 @@ class LearningProvider with ChangeNotifier {
     await submitAnswer(answer);
   }
 
+  bool get canGoPrevious => _currentExerciseIndex > 0;
+  bool get isCurrentFlaggedForReview =>
+      _flaggedForReview.contains(_currentExerciseIndex);
+  Set<int> get flaggedExerciseIndices => Set.unmodifiable(_flaggedForReview);
+
+  void previousExercise() {
+    if (_currentLesson == null || _currentExerciseIndex <= 0) return;
+    _currentExerciseIndex--;
+    _exerciseStartTime = DateTime.now();
+    notifyListeners();
+  }
+
+  void toggleFlagCurrentForReview() {
+    if (_currentLesson == null) return;
+    if (_flaggedForReview.contains(_currentExerciseIndex)) {
+      _flaggedForReview.remove(_currentExerciseIndex);
+    } else {
+      _flaggedForReview.add(_currentExerciseIndex);
+    }
+    notifyListeners();
+  }
+
+  GameExplanation? buildExplanationForCurrentExercise() {
+    final exercise = currentExercise;
+    if (exercise == null) return null;
+
+    final serverDetail = currentAnswerResponse?.explanationDetail;
+    if (serverDetail != null && serverDetail.hasRichDetails) {
+      return serverDetail;
+    }
+
+    final rawExplanation = (currentAnswerResponse?.explanation ?? exercise.explanation ?? '')
+        .trim();
+    final cefr = (_currentLesson?.grammarTheory?.level ??
+            exercise.metadata?['cefr_level']?.toString() ??
+            'B1')
+        .toUpperCase();
+    return buildStructuredExerciseExplanation(
+      question: exercise.question,
+      correctAnswer: exercise.correctAnswer,
+      userAnswer: currentUserAnswer ?? '',
+      isCorrect: isCurrentCorrect ?? false,
+      rawExplanation: rawExplanation,
+      grammarTopic: _currentLesson?.grammarTheory?.topic ?? exercise.type.name,
+      grammarRuleText: _currentLesson?.grammarTheory?.explanation ?? '',
+      options: exercise.options ?? const <String>[],
+      cefrLevel: cefr,
+      sourceContextLabel: _currentLesson?.title ?? 'Lesson',
+    );
+  }
+
   void nextExercise() {
     if (_currentLesson == null || isCompleted) return;
     _currentExerciseIndex++;
@@ -351,6 +414,7 @@ class LearningProvider with ChangeNotifier {
     _userAnswers = {};
     _answerResults = {};
     _answerResponses = {};
+    _flaggedForReview = {};
     _xpEarned = 0;
     _livesRemaining = 3;
     _hintsRemaining = 3;
@@ -525,6 +589,7 @@ class LearningProvider with ChangeNotifier {
     _draftAnswers = {};
     _answerResults = {};
     _answerResponses = {};
+    _flaggedForReview = {};
     _xpEarned = 0;
     _livesRemaining = 3;
     _hintsRemaining = 3;

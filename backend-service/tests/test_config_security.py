@@ -20,6 +20,7 @@ BASE_PROD_KWARGS = dict(
     GOOGLE_CLIENT_ID="client-id",
     GOOGLE_ADMIN_CLIENT_ID="admin-client-id",
     FIREBASE_CREDENTIALS_FILE=None,
+    FIREBASE_CREDENTIALS_PATH=None,
 )
 
 
@@ -87,7 +88,7 @@ def test_firebase_credentials_file_inside_repo_is_rejected():
         "CORS_ALLOW_ORIGIN_REGEX": _CLEAN_CORS_REGEX,
         "FIREBASE_CREDENTIALS_FILE": "./firebase-service-account.json",
     }
-    with pytest.raises(ValueError, match="FIREBASE_CREDENTIALS_FILE"):
+    with pytest.raises(ValueError, match="Firebase credentials file"):
         Settings(**kwargs)
 
 
@@ -99,3 +100,35 @@ def test_firebase_credentials_file_outside_repo_is_accepted():
     }
     settings = Settings(**kwargs)
     assert settings.is_production
+
+
+def test_firebase_credentials_path_alias_is_supported():
+    settings = Settings(
+        APP_ENV="development",
+        FIREBASE_CREDENTIALS_FILE=None,
+        FIREBASE_CREDENTIALS_PATH="C:/runtime-secrets/firebase.json",
+    )
+    assert settings.firebase_credentials_file == "C:/runtime-secrets/firebase.json"
+
+
+def test_firebase_credentials_path_alias_inside_repo_is_rejected():
+    kwargs = {
+        **BASE_PROD_KWARGS,
+        "CORS_ALLOW_ORIGIN_REGEX": _CLEAN_CORS_REGEX,
+        "FIREBASE_CREDENTIALS_PATH": "./firebase-service-account.json",
+    }
+    with pytest.raises(ValueError, match="Firebase credentials file"):
+        Settings(**kwargs)
+
+
+def test_gateway_nginx_template_restricts_third_party_wildcard_cors():
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    tpl = repo_root / "gateway" / "nginx" / "templates" / "default.conf.template"
+    content = tpl.read_text(encoding="utf-8")
+
+    assert "devtunnels\\.ms" not in content
+    assert "netlify\\.app" not in content
+    assert "([a-zA-Z0-9-]+\\.)*vercel\\.app" not in content
+    assert "lexilingo\\.me" in content

@@ -34,4 +34,24 @@ class EntitlementService {
       return false;
     }
   }
+
+  Future<bool> activatePlan(
+    String planId, {
+    String entitlementId = 'premium',
+  }) async {
+    try {
+      final data = await apiClient.post(
+        '/entitlements/activate',
+        body: {
+          'plan_id': planId,
+          'entitlement_id': entitlementId,
+          'sandbox_mode': false,
+        },
+      );
+      return data['active'] == true;
+    } catch (e) {
+      debugPrint('EntitlementService.activatePlan error: $e');
+      rethrow;
+    }
+  }
 }

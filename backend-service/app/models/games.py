@@ -10,6 +10,7 @@ Models:
 
 import uuid
 from datetime import datetime, timezone
+from typing import Optional
 from sqlalchemy import (
     String,
     Integer,
@@ -18,9 +19,10 @@ from sqlalchemy import (
     Text,
     Float,
     Index,
+    UniqueConstraint,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 from app.core.db_types import GUID, TZDateTime, PortableJSON
@@ -107,11 +109,37 @@ class GameSession(Base):
     # Extra data (hints used, streak at time of game, etc.)
     session_data: Mapped[dict] = mapped_column(PortableJSON, nullable=True)
 
+    # Continuous round & reward integrity columns (deferred so unmigrated DBs remain compatible)
+    round_mode: Mapped[Optional[str]] = mapped_column(
+        String(20), nullable=True, deferred=True
+    )
+    source_session_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        GUID(),
+        ForeignKey("game_sessions.id", ondelete="SET NULL"),
+        nullable=True,
+        deferred=True,
+    )
+    round_completion_key: Mapped[Optional[str]] = mapped_column(
+        String(128), nullable=True, deferred=True
+    )
+    gems_awarded: Mapped[Optional[int]] = mapped_column(
+        Integer, nullable=True, deferred=True
+    )
+
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=lambda: datetime.now(timezone.utc))
 
     __table_args__ = (
         Index("idx_game_sessions_user_type", "user_id", "game_type"),
         Index("idx_game_sessions_created", "created_at"),
+        Index("idx_game_sessions_source_session", "source_session_id"),
+        Index(
+            "uq_game_sessions_user_round_completion_key",
+            "user_id",
+            "round_completion_key",
+            unique=True,
+            postgresql_where=text("round_completion_key IS NOT NULL"),
+            sqlite_where=text("round_completion_key IS NOT NULL"),
+        ),
     )
 
     def __repr__(self) -> str:
@@ -182,3 +210,157 @@ class XPTransaction(Base):
 
     def __repr__(self) -> str:
         return f"<XPTransaction {self.source} +{self.amount} user={self.user_id}>"
+
+
+class UserVocabularyEncounter(Base):
+    """
+    Persistent per-(user, vocabulary item) encounter history across games.
+    Drives smart rotation (unseen -> oldest -> review) and Played Vocabulary UI
+    without overwriting SM-2/FSRS UserVocabulary schedules.
+    """
+
+    __tablename__ = "user_vocabulary_encounters"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    item_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    game_word_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        GUID(),
+        ForeignKey("game_words.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    vocabulary_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        GUID(),
+        ForeignKey("vocabulary_items.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    word: Mapped[str] = mapped_column(String(150), nullable=False)
+    cefr_level: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
+    topic: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    last_game_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+
+    first_encountered_at: Mapped[datetime] = mapped_column(
+        TZDateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+    last_encountered_at: Mapped[datetime] = mapped_column(
+        TZDateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+    total_encounters: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    correct_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    incorrect_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_result: Mapped[str] = mapped_column(
+        String(20), default="correct", nullable=False
+    )  # correct | incorrect | skipped
+    knowledge_state: Mapped[str] = mapped_column(
+        String(20), default="learning", nullable=False
+    )  # unknown | learning | known
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        TZDateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TZDateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "item_id",
+            name="uq_user_vocab_encounters_user_item",
+        ),
+        Index(
+            "ix_user_vocab_encounters_user_last",
+            "user_id",
+            "last_encountered_at",
+        ),
+        Index(
+            "ix_user_vocab_encounters_user_state",
+            "user_id",
+            "knowledge_state",
+        ),
+        Index(
+            "ix_user_vocab_encounters_user_incorrect",
+            "user_id",
+            "incorrect_attempts",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return f"<UserVocabularyEncounter {self.word} user={self.user_id} state={self.knowledge_state}>"
+
+
+class UserQuestionAttempt(Base):
+    """
+    Persistent per-question attempt log for non-vocabulary games (grammar_quiz,
+    fill_blank) and non-farming replay audit trails.
+    """
+
+    __tablename__ = "user_question_attempts"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(),
+        ForeignKey("game_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    game_type: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    round_mode: Mapped[str] = mapped_column(
+        String(20), default="new", nullable=False
+    )
+    question_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    prompt_preview: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    topic: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    cefr_level: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
+    difficulty_tier: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    submitted_answer: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    correct_answer: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    is_correct: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    xp_awarded: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    attempted_at: Mapped[datetime] = mapped_column(
+        TZDateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "session_id",
+            "question_key",
+            name="uq_user_question_attempts_session_key",
+        ),
+        Index(
+            "ix_user_question_attempts_user_game_key",
+            "user_id",
+            "game_type",
+            "question_key",
+        ),
+        Index(
+            "ix_user_question_attempts_user_attempted",
+            "user_id",
+            "attempted_at",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return f"<UserQuestionAttempt {self.game_type} correct={self.is_correct} user={self.user_id}>"

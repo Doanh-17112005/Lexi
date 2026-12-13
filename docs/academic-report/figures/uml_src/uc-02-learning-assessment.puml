@@ -1,0 +1,48 @@
+@startuml
+left to right direction
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam nodesep 14
+skinparam ranksep 42
+
+actor "Learner" as Learner
+
+rectangle "Nhóm 2: Học tập Cốt lõi, Đánh giá CEFR và AI Writing Diff (UC07–UC13, UC52)" {
+  usecase "UC07: Kiểm tra đánh giá\ntrình độ 6 kỹ năng" as UC07
+  usecase "UC08: Duyệt, đăng ký khóa học\nvà học theo Lộ trình" as UC08
+  usecase "UC09: Luyện tập 6 kỹ năng\ntheo chuẩn CEFR A1–C2" as UC09
+  usecase "UC10: Luyện tập thích ứng hàng ngày\ntheo Khuyến nghị (Today Plan)" as UC10
+  usecase "UC11: Làm bài thi thử IELTS\n4 kỹ năng và nhận điểm AI" as UC11
+  usecase "UC12: Theo dõi hồ sơ năng lực\nCEFR và ôn tập Sổ lỗi sai" as UC12
+  usecase "UC13: Đồng bộ ngoại tuyến và Cache\n[Chưa hoàn thành trên Web]" as UC13
+  usecase "UC52: So sánh và nâng cấp câu\nAI Writing Diff View (B2/C1)" as UC52
+}
+
+actor "Cloud LLM Providers" as LLM <<External>>
+
+Learner -- UC07
+Learner -- UC08
+Learner -- UC09
+Learner -- UC10
+Learner -- UC11
+Learner -- UC12
+Learner -- UC13
+Learner -- UC52
+
+UC08 .> UC12 : <<extend>>
+UC09 .> UC12 : <<include>>
+UC10 .> UC09 : <<include>>
+UC52 .> UC09 : <<extend>>
+UC52 .> UC11 : <<extend>>
+UC52 .> UC12 : <<extend>>
+
+UC07 -- LLM
+UC09 -- LLM
+UC11 -- LLM
+UC52 -- LLM
+@enduml

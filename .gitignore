@@ -190,3 +190,7 @@ docs/report-KLCN/
 # Generated artifacts: benchmark stats and plots, matplotlib's font cache, and
 # the .pdf/.docx the report build emits. All reproducible from source.
 output/
+
+# Binary Word/PDF defense deliverables inside academic-report (158 MB; source scripts/diagrams stay tracked)
+docs/academic-report/*.docx
+docs/academic-report/*.pdf

@@ -377,10 +377,60 @@ class BookRepository {
 
   /// Download and cache the plain-text content of [book].
   ///
-  /// Returns the local file path on success.
+  static const _webOfflineTextPrefix = 'book_web_offline_text_';
+  // Keep Web SharedPreferences (window.localStorage ~5 MB origin limit) safe from
+  // QuotaExceededError so offline book caching never breaks auth/progress writes.
+  static const int _maxWebOfflineBookChars = 1500000;
+  static const int _maxWebOfflineTotalChars = 2500000;
+
+  String _resolveTextUrl(String rawUrl) {
+    if (rawUrl.isEmpty) return rawUrl;
+    if (kIsWeb &&
+        rawUrl.contains('gutenberg.org') &&
+        !rawUrl.contains('/proxy/text')) {
+      return '$_baseUrl/proxy/text?url=${Uri.encodeQueryComponent(rawUrl)}';
+    }
+    return rawUrl;
+  }
+
+  /// Returns the local file path (or web cache marker) on success.
   Future<String> downloadBook(Book book) async {
     if (kIsWeb) {
-      throw UnsupportedError('Book downloading is not supported on Web.');
+      final text = await fetchBookText(book);
+      if (text.length > _maxWebOfflineBookChars) {
+        throw Exception(
+          'Sách quá lớn để lưu ngoại tuyến trên trình duyệt '
+          '(${(text.length / 1000000).toStringAsFixed(1)} MB > 1.5 MB).',
+        );
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final textKey = await _userKey(_webOfflineTextPrefix, book.id);
+      var existingChars = 0;
+      for (final key in prefs.getKeys()) {
+        if (key != textKey && key.startsWith(_webOfflineTextPrefix)) {
+          existingChars += prefs.getString(key)?.length ?? 0;
+        }
+      }
+      if (existingChars + text.length > _maxWebOfflineTotalChars) {
+        throw Exception(
+          'Bộ nhớ ngoại tuyến trình duyệt đã đầy (tối đa 2.5 MB). '
+          'Vui lòng xóa bớt sách đã tải trước khi tải thêm.',
+        );
+      }
+      try {
+        await prefs.setString(textKey, text);
+        final marker = 'web_cached:${book.id}';
+        await prefs.setString(
+          await _userKey(_downloadedKeyPrefix, book.id),
+          marker,
+        );
+        return marker;
+      } catch (_) {
+        await prefs.remove(textKey);
+        throw Exception(
+          'Trình duyệt không đủ dung lượng lưu trữ ngoại tuyến (QuotaExceeded).',
+        );
+      }
     }
     final appDir = await getApplicationDocumentsDirectory();
     final booksDir = Directory('${appDir.path}/books');
@@ -421,16 +471,27 @@ class BookRepository {
   }
 
   Future<String?> getDownloadedPath(String bookId) async {
-    if (kIsWeb) return null;
     final prefs = await SharedPreferences.getInstance();
+    if (kIsWeb) {
+      final textKey = await _userKey(_webOfflineTextPrefix, bookId);
+      final cachedText = prefs.getString(textKey);
+      if (cachedText != null && cachedText.isNotEmpty) {
+        return 'web_cached:$bookId';
+      }
+      return null;
+    }
     final path = prefs.getString('$_downloadedKeyPrefix$bookId');
     if (path == null) return null;
     return File(path).existsSync() ? path : null;
   }
 
   Future<void> deleteDownload(String bookId) async {
-    if (kIsWeb) return;
     final prefs = await SharedPreferences.getInstance();
+    if (kIsWeb) {
+      await prefs.remove(await _userKey(_webOfflineTextPrefix, bookId));
+      await prefs.remove(await _userKey(_downloadedKeyPrefix, bookId));
+      return;
+    }
     final path = prefs.getString('$_downloadedKeyPrefix$bookId');
     if (path != null && File(path).existsSync()) {
       await File(path).delete();
@@ -439,7 +500,9 @@ class BookRepository {
   }
 
   bool isDownloaded(String bookId, {required String downloadedPath}) =>
-      !kIsWeb && downloadedPath.isNotEmpty && File(downloadedPath).existsSync();
+      kIsWeb
+          ? downloadedPath.startsWith('web_cached:')
+          : downloadedPath.isNotEmpty && File(downloadedPath).existsSync();
 
   // ── XP Award ─────────────────────────────────────────────────
 
@@ -476,14 +539,27 @@ class BookRepository {
   /// Resolves: local downloaded file → streaming network fetch.
   Future<String> fetchBookText(Book book) async {
     if (kIsWeb) {
-      final response = await _client.get(Uri.parse(book.downloadUrl));
+      final prefs = await SharedPreferences.getInstance();
+      final textKey = await _userKey(_webOfflineTextPrefix, book.id);
+      final cachedText = prefs.getString(textKey);
+      if (cachedText != null && cachedText.isNotEmpty) {
+        return cachedText;
+      }
+
+      final resolvedUrl = _resolveTextUrl(book.downloadUrl);
+      if (resolvedUrl.isEmpty) {
+        throw Exception('Sách này chưa có đường dẫn nội dung.');
+      }
+      final response = await _client
+          .get(Uri.parse(resolvedUrl))
+          .timeout(const Duration(seconds: 25));
       if (response.statusCode >= 400) {
         throw Exception(
-          'Failed to fetch book text: HTTP ${response.statusCode}',
+          'Không thể tải nội dung sách: HTTP ${response.statusCode}',
         );
       }
       final text = utf8.decode(response.bodyBytes, allowMalformed: true);
-      _assertPlainText(text, book.downloadUrl);
+      _assertPlainText(text, resolvedUrl);
       return text;
     }
 

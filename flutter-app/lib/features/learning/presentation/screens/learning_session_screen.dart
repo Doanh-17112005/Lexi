@@ -13,6 +13,7 @@ import '../../../voice/presentation/widgets/tts_speed_selector.dart';
 import '../../../progress/presentation/providers/streak_provider.dart';
 import '../../../progress/presentation/widgets/streak_milestone_overlay.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 
 /// Learning Session Screen
 /// Handles the lesson learning flow with interactive exercises
@@ -174,6 +175,12 @@ class _LearningSessionScreenState extends State<LearningSessionScreen> {
             }
 
             // Show current exercise
+            final u = context.universe;
+            final mascotExpr = provider.isCurrentAnswered
+                ? (provider.isCurrentCorrect == true
+                      ? OtterExpression.celebrating
+                      : OtterExpression.encouraging)
+                : OtterExpression.thinking;
             return Column(
               children: [
                 // Progress bar (thick, rounded — matches template)
@@ -182,20 +189,39 @@ class _LearningSessionScreenState extends State<LearningSessionScreen> {
                     horizontal: 20,
                     vertical: 10,
                   ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: LinearProgressIndicator(
-                      value: provider.progress,
-                      minHeight: 10,
-                      backgroundColor: Theme.of(
-                        context,
-                      ).colorScheme.surfaceContainerHighest,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        AppColorRoles.primary(
-                          Theme.of(context).brightness == Brightness.dark,
+                  child: Row(
+                    children: [
+                      if (u.isChristmasWinter) ...[
+                        OtterMascotWidget(
+                          expression: mascotExpr,
+                          santaCostume: true,
+                          size: 32,
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: LinearProgressIndicator(
+                            value: provider.progress,
+                            minHeight: 10,
+                            backgroundColor: u.isChristmasWinter
+                                ? u.surfaceAlt
+                                : Theme.of(
+                                    context,
+                                  ).colorScheme.surfaceContainerHighest,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              u.isChristmasWinter
+                                  ? u.pineGreen
+                                  : AppColorRoles.primary(
+                                      Theme.of(context).brightness ==
+                                          Brightness.dark,
+                                    ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
 
@@ -550,6 +576,9 @@ class _LearningSessionScreenState extends State<LearningSessionScreen> {
           isAnswered: provider.isCurrentAnswered,
           userAnswer: provider.currentUserAnswer,
           isCorrect: provider.isCurrentCorrect,
+          explanationDetail: provider.buildExplanationForCurrentExercise(),
+          isFlaggedForReview: provider.isCurrentFlaggedForReview,
+          onToggleReviewFlag: provider.toggleFlagCurrentForReview,
         );
 
       case ExerciseType.fillInBlank:
@@ -559,6 +588,10 @@ class _LearningSessionScreenState extends State<LearningSessionScreen> {
           onSubmit: (answer) => provider.submitAnswer(answer),
           isAnswered: provider.isCurrentAnswered,
           isCorrect: provider.isCurrentCorrect,
+          userAnswer: provider.currentUserAnswer,
+          explanationDetail: provider.buildExplanationForCurrentExercise(),
+          isFlaggedForReview: provider.isCurrentFlaggedForReview,
+          onToggleReviewFlag: provider.toggleFlagCurrentForReview,
         );
 
       default:
@@ -576,6 +609,8 @@ class _LearningSessionScreenState extends State<LearningSessionScreen> {
     final answered = provider.isCurrentAnswered;
     final correct = provider.isCurrentCorrect ?? false;
     final canCheckDraft = provider.hasCurrentDraftAnswer;
+    final canGoPrevious = provider.canGoPrevious;
+    final isFlagged = provider.isCurrentFlaggedForReview;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final primaryColor = AppColorRoles.primary(isDark);
@@ -597,51 +632,96 @@ class _LearningSessionScreenState extends State<LearningSessionScreen> {
       ),
       child: Row(
         children: [
-          // Skip — always visible, outlined pill
+          if (canGoPrevious) ...[
+            Expanded(
+              flex: 2,
+              child: OutlinedButton(
+                key: const Key('lesson-back-btn'),
+                onPressed: () => provider.previousExercise(),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: primaryColor,
+                  side: BorderSide(color: primaryColor, width: 1.5),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 14,
+                  ),
+                ),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.arrow_back_rounded, size: 17),
+                    SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        'Quay lại',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          // Skip (unanswered) or Review toggle (answered)
           Expanded(
-            child: OutlinedButton.icon(
-              onPressed: () => provider.skipExercise(),
-              icon: const Icon(Icons.skip_next_rounded, size: 18),
-              label: Text('common.skip'.tr()),
+            flex: 2,
+            child: OutlinedButton(
+              key: Key(answered ? 'lesson-review-btn' : 'lesson-skip-btn'),
+              onPressed: answered
+                  ? () => provider.toggleFlagCurrentForReview()
+                  : () => provider.skipExercise(),
               style: OutlinedButton.styleFrom(
                 foregroundColor: primaryColor,
                 side: BorderSide(color: primaryColor, width: 1.5),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(999),
                 ),
-                padding: const EdgeInsets.symmetric(vertical: 15),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 14,
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    answered
+                        ? (isFlagged
+                            ? Icons.bookmark_added_rounded
+                            : Icons.replay_rounded)
+                        : Icons.skip_next_rounded,
+                    size: 17,
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      answered
+                          ? (isFlagged ? 'Đã đánh dấu' : 'Ôn lại')
+                          : 'common.skip'.tr(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          // Check / Continue — filled pill
+          const SizedBox(width: 8),
+          // Check / Continue — filled pill (no auto-advance)
           Expanded(
-            flex: 2,
-            child: ElevatedButton.icon(
+            flex: 3,
+            child: ElevatedButton(
+              key: const Key('lesson-next-btn'),
               onPressed: answered
                   ? () => provider.nextExercise()
                   : canCheckDraft
                   ? () => provider.submitCurrentDraftAnswer()
                   : null,
-              icon: Icon(
-                answered
-                    ? (correct
-                          ? Icons.check_circle_outline
-                          : Icons.arrow_forward_rounded)
-                    : Icons.check_circle_outline,
-                size: 20,
-                color: actionForeground,
-              ),
-              label: Text(
-                answered
-                    ? 'lesson.continueButton'.tr()
-                    : 'lesson.checkAnswer'.tr(),
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: actionForeground,
-                ),
-              ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: checkColor,
                 disabledBackgroundColor: disabledColor,
@@ -651,7 +731,39 @@ class _LearningSessionScreenState extends State<LearningSessionScreen> {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(999),
                 ),
-                padding: const EdgeInsets.symmetric(vertical: 15),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 14,
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    answered
+                        ? (correct
+                            ? Icons.check_circle_outline
+                            : Icons.arrow_forward_rounded)
+                        : Icons.check_circle_outline,
+                    size: 19,
+                    color: actionForeground,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      answered
+                          ? 'lesson.continueButton'.tr()
+                          : 'lesson.checkAnswer'.tr(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: actionForeground,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -704,12 +816,41 @@ class _LearningSessionScreenState extends State<LearningSessionScreen> {
         ),
 
         // Content
-        Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Trophy icon with glow effect
+        Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (context.universe.isChristmasWinter) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const OtterMascotWidget(
+                        expression: OtterExpression.celebrating,
+                        santaCostume: true,
+                        size: 72,
+                      ),
+                      const SizedBox(width: 14),
+                      ChristmasGiftReveal(
+                        revealed: true,
+                        badgeText: provider.xpEarned > 0
+                            ? '+${provider.xpEarned} XP'
+                            : null,
+                      ),
+                      const SizedBox(width: 10),
+                      Image.asset(
+                        ChristmasWonderlandArtwork.giftBoxesAsset,
+                        width: 72,
+                        height: 52,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                // Trophy icon with glow effect
               TweenAnimationBuilder<double>(
                 tween: Tween(begin: 0.0, end: 1.0),
                 duration: const Duration(milliseconds: 800),
@@ -909,7 +1050,7 @@ class _LearningSessionScreenState extends State<LearningSessionScreen> {
                   child: OutlinedButton(
                     onPressed: () {
                       setState(() => _streakSyncedOnCompletion = false);
-                      provider.restartLesson();
+                      provider.startLesson(widget.courseId, widget.lessonId);
                     },
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
@@ -924,6 +1065,7 @@ class _LearningSessionScreenState extends State<LearningSessionScreen> {
                   ),
                 ),
             ],
+          ),
           ),
         ),
       ],

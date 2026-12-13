@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/theme/universe_theme.dart';
 import 'package:lexilingo_app/core/widgets/cefr_badge.dart';
 import 'package:lexilingo_app/core/widgets/game_icon.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/core/widgets/skeleton_loading.dart';
 import 'package:lexilingo_app/features/home/presentation/providers/home_provider.dart';
 import 'package:lexilingo_app/features/vocabulary/domain/entities/vocabulary_item_entity.dart';
@@ -37,7 +38,7 @@ class _WordCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -48,32 +49,48 @@ class _WordCard extends StatelessWidget {
             '/vocabulary/word-of-day',
             arguments: word,
           ),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
           child: Ink(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: AppColorRoles.primaryGradient(isDark),
+              color: u.surface,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: u.isChristmasWinter
+                    ? u.warmGold.withValues(alpha: 0.55)
+                    : u.amber.withValues(alpha: 0.42),
+                width: 1.5,
               ),
-              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: u.shadowColor,
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(18),
             child: Row(
               children: [
-                // Icon
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white.withValues(alpha: 0.2),
+                // Icon / Winter Mascot
+                if (u.isChristmasWinter)
+                  const OtterMascotWidget(
+                    expression: OtterExpression.happy,
+                    santaCostume: true,
+                    size: 44,
+                  )
+                else
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: u.amberContainer,
+                    ),
+                    child: const AppGameIcon(
+                      GameIcon.sparkle,
+                      size: 22,
+                    ),
                   ),
-                  child: const AppGameIcon(
-                    GameIcon.sparkle,
-                    size: 22,
-                  ),
-                ),
                 const SizedBox(width: 14),
 
                 // Word + definition
@@ -83,30 +100,33 @@ class _WordCard extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Text(
-                            'vocabulary.wordOfTheDay'.tr(),
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white.withValues(alpha: 0.8),
-                              letterSpacing: 0.8,
+                          Flexible(
+                            child: Text(
+                              'vocabulary.wordOfTheDay'.tr(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: u.amberText,
+                                letterSpacing: 0.6,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           CefrBadge(
                             level: word.difficultyLevel,
                             size: CefrBadgeSize.small,
-                            onColored: true,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
                         word.word,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
-                          color: Colors.white,
+                          color: u.textPrimary,
                         ),
                       ),
                       if (word.pronunciation != null) ...[
@@ -114,9 +134,16 @@ class _WordCard extends StatelessWidget {
                         Text(
                           word.pronunciation!,
                           style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.white.withValues(alpha: 0.75),
+                            fontSize: 11.5,
+                            color: u.textMuted,
                             fontStyle: FontStyle.italic,
+                            fontFamilyFallback: const [
+                              'Noto Sans',
+                              'Segoe UI',
+                              'Roboto',
+                              'Arial',
+                              'sans-serif',
+                            ],
                           ),
                         ),
                       ],
@@ -126,8 +153,8 @@ class _WordCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 12.5,
+                          color: u.textSecondary,
                         ),
                       ),
                     ],
@@ -136,7 +163,7 @@ class _WordCard extends StatelessWidget {
                 Icon(
                   Icons.arrow_forward_ios_rounded,
                   size: 14,
-                  color: Colors.white.withValues(alpha: 0.6),
+                  color: u.textMuted,
                 ),
               ],
             ),

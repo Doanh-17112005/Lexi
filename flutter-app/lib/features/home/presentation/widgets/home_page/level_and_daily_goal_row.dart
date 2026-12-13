@@ -4,11 +4,12 @@ import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
 import 'package:lexilingo_app/core/widgets/glassmorphic_components.dart'
     as glass;
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/home/presentation/providers/home_provider.dart';
 import 'package:lexilingo_app/features/level/level.dart';
 import 'package:lexilingo_app/features/user/presentation/providers/settings_provider.dart';
 
-void _showDailyGoalSheet(
+void showDailyGoalSelectionSheet(
   BuildContext context,
   HomeProvider homeProvider,
 ) async {
@@ -29,14 +30,18 @@ void _showDailyGoalSheet(
     builder: (sheetContext) {
       final isDark = Theme.of(sheetContext).brightness == Brightness.dark;
       final colorScheme = Theme.of(sheetContext).colorScheme;
-      final primaryColor = AppColorRoles.primary(isDark);
+      final u = sheetContext.universe;
+      final isWinter = u.isChristmasWinter;
+      final primaryColor = isWinter ? u.teal : AppColorRoles.primary(isDark);
 
       return Consumer<SettingsProvider>(
         builder: (sheetContext, settingsProvider, _) {
           return Container(
             padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
             decoration: BoxDecoration(
-              color: Theme.of(sheetContext).scaffoldBackgroundColor,
+              color: isWinter
+                  ? u.canvas
+                  : Theme.of(sheetContext).scaffoldBackgroundColor,
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(24),
               ),
@@ -57,10 +62,24 @@ void _showDailyGoalSheet(
                       ),
                     ),
                   ),
-                  Text(
-                    'home.dailyGoal'.tr(),
-                    style: Theme.of(sheetContext).textTheme.headlineSmall
-                        ?.copyWith(fontWeight: FontWeight.w800),
+                  Row(
+                    children: [
+                      if (isWinter) ...[
+                        const OtterMascotWidget(
+                          expression: OtterExpression.encouraging,
+                          santaCostume: true,
+                          size: 40,
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        child: Text(
+                          'home.dailyGoal'.tr(),
+                          style: Theme.of(sheetContext).textTheme.headlineSmall
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 6),
                   Text(
@@ -74,12 +93,20 @@ void _showDailyGoalSheet(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [
-                          primaryColor,
-                          primaryColor.withValues(alpha: 0.72),
-                        ],
+                        colors: isWinter
+                            ? [u.midnightBlue, u.pineGreen]
+                            : [
+                                primaryColor,
+                                primaryColor.withValues(alpha: 0.72),
+                              ],
                       ),
                       borderRadius: BorderRadius.circular(18),
+                      border: isWinter
+                          ? Border.all(
+                              color: u.warmGold.withValues(alpha: 0.45),
+                              width: 1.4,
+                            )
+                          : null,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -88,7 +115,9 @@ void _showDailyGoalSheet(
                           '${homeProvider.dailyXP}/${settingsProvider.dailyGoalXP} XP',
                           style: Theme.of(sheetContext).textTheme.headlineSmall
                               ?.copyWith(
-                                color: colorScheme.onPrimary,
+                                color: isWinter
+                                    ? u.heroTextPrimary
+                                    : colorScheme.onPrimary,
                                 fontWeight: FontWeight.w800,
                               ),
                         ),
@@ -102,9 +131,10 @@ void _showDailyGoalSheet(
                           ),
                           style: Theme.of(sheetContext).textTheme.bodyMedium
                               ?.copyWith(
-                                color: colorScheme.onPrimary.withValues(
-                                  alpha: 0.88,
-                                ),
+                                color: (isWinter
+                                        ? u.heroTextSecondary
+                                        : colorScheme.onPrimary)
+                                    .withValues(alpha: 0.92),
                               ),
                         ),
                       ],
@@ -325,7 +355,7 @@ class _DailyGoalCard extends StatelessWidget {
       child: Padding(
         padding: margin ?? const EdgeInsets.symmetric(horizontal: 16),
         child: InkWell(
-          onTap: () => _showDailyGoalSheet(context, provider),
+          onTap: () => showDailyGoalSelectionSheet(context, provider),
           borderRadius: borderRadius,
           child: Ink(
             padding: EdgeInsets.all(cardPadding),

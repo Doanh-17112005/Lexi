@@ -1,0 +1,53 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="UC13" name="UC13">
+    <mxGraphModel dx="1440" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1440" pageHeight="800" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="sys_box" value="&lt;b&gt;ĐẶC TẢ USE CASE 13: LUYỆN NÓI HỘI THOẠI THEO CHỦ ĐỀ&lt;/b&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;spacingTop=10;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;fontFamily=Arial;fontSize=15;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="270" y="26" width="1142" height="748" as="geometry" />
+        </mxCell>
+        <mxCell id="main" value="Luyện nói hội thoại&lt;br&gt;theo chủ đề" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;fontFamily=Arial;fontSize=13;fontColor=#000000;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="512" y="359" width="336" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="actor_0" value="Learner" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;fontFamily=Arial;fontSize=13;fontStyle=1;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="100" y="350" width="50" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="assoc_0" value="" style="endArrow=none;html=1;strokeColor=#000000;strokeWidth=1.5;" edge="1" parent="1" source="actor_0" target="main">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="inc0" value="Chọn chủ đề hội thoại&lt;br&gt;và cấp độ CEFR" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;fontFamily=Arial;fontSize=13;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="343" y="129" width="304" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_inc0" value="&amp;laquo;include&amp;raquo;" style="dashed=1;endArrow=open;endSize=10;html=1;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=12;fontStyle=2;labelBackgroundColor=#FFFFFF;fontColor=#000000;" edge="1" parent="1" source="main" target="inc0">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="inc1" value="Nhận dạng giọng nói&lt;br&gt;thành văn bản STT" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;fontFamily=Arial;fontSize=13;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="693" y="129" width="304" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_inc1" value="&amp;laquo;include&amp;raquo;" style="dashed=1;endArrow=open;endSize=10;html=1;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=12;fontStyle=2;labelBackgroundColor=#FFFFFF;fontColor=#000000;" edge="1" parent="1" source="main" target="inc1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="inc2" value="Phản hồi hội thoại và&lt;br&gt;chấm độ trôi chảy" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;fontFamily=Arial;fontSize=13;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1043" y="129" width="304" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_inc2" value="&amp;laquo;include&amp;raquo;" style="dashed=1;endArrow=open;endSize=10;html=1;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=12;fontStyle=2;labelBackgroundColor=#FFFFFF;fontColor=#000000;" edge="1" parent="1" source="main" target="inc2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ext0" value="Gợi ý câu trả lời&lt;br&gt;mẫu tiếng Anh" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;fontFamily=Arial;fontSize=13;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="458" y="589" width="304" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_ext0" value="&amp;laquo;extend&amp;raquo;" style="dashed=1;endArrow=open;endSize=10;html=1;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=12;fontStyle=2;labelBackgroundColor=#FFFFFF;fontColor=#000000;" edge="1" parent="1" source="ext0" target="main">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ext1" value="Sửa lỗi diễn đạt&lt;br&gt;bằng tiếng Việt" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=2;fontFamily=Arial;fontSize=13;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="928" y="589" width="304" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_ext1" value="&amp;laquo;extend&amp;raquo;" style="dashed=1;endArrow=open;endSize=10;html=1;strokeColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=12;fontStyle=2;labelBackgroundColor=#FFFFFF;fontColor=#000000;" edge="1" parent="1" source="ext1" target="main">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -6,6 +6,7 @@ import 'package:lexilingo_app/features/course/presentation/providers/course_prov
 import 'package:lexilingo_app/features/course/presentation/screens/course_detail_screen.dart';
 import 'package:lexilingo_app/features/course/domain/entities/course_entity.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 
 /// Sort options for courses
 enum CourseSortOption {
@@ -87,7 +88,9 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
     return Scaffold(
+      backgroundColor: u.isChristmasWinter ? Colors.transparent : null,
       body: Consumer<CourseProvider>(
         builder: (context, provider, child) {
           // Find the category
@@ -112,7 +115,9 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                   SliverAppBar(
                     expandedHeight: 200,
                     pinned: true,
-                    backgroundColor: categoryColor,
+                    backgroundColor: u.isChristmasWinter
+                        ? u.midnightBlue
+                        : categoryColor,
                     foregroundColor: Colors.white,
                     flexibleSpace: FlexibleSpaceBar(
                       title: Text(
@@ -134,20 +139,46 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                           gradient: LinearGradient(
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
-                            colors: [
-                              categoryColor,
-                              categoryColor.withValues(alpha: 0.7),
-                            ],
+                            colors: u.isChristmasWinter
+                                ? [
+                                    u.midnightBlue,
+                                    Color.lerp(categoryColor, u.pineGreen, 0.4)!,
+                                  ]
+                                : [
+                                    categoryColor,
+                                    categoryColor.withValues(alpha: 0.7),
+                                  ],
                           ),
                         ),
                         child: Center(
-                          child: Icon(
-                            categoryIcon,
-                            size: 80,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.surface.withValues(alpha: 0.3),
-                          ),
+                          child: u.isChristmasWinter
+                              ? Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      categoryIcon,
+                                      size: 72,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.surface.withValues(
+                                        alpha: 0.35,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 16),
+                                    const OtterMascotWidget(
+                                      expression: OtterExpression.happy,
+                                      santaCostume: true,
+                                      size: 64,
+                                    ),
+                                  ],
+                                )
+                              : Icon(
+                                  categoryIcon,
+                                  size: 80,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.surface.withValues(alpha: 0.3),
+                                ),
                         ),
                       ),
                     ),
@@ -247,26 +278,36 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
                     )
                   else if (categoryCourses.isEmpty)
                     SliverFillRemaining(
-                      child: Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.folder_open,
-                              size: 64,
-                              color: AppColorRoles.textMuted(isDark),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'course.noCourses'.tr(),
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(
-                                    color: AppColorRoles.textSecondary(isDark),
+                      child: u.isChristmasWinter
+                          ? WinterEmptyState(
+                              title: 'course.noCourses'.tr(),
+                              mascotExpression: OtterExpression.encouraging,
+                              santaCostume: true,
+                            )
+                          : Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.folder_open,
+                                    size: 64,
+                                    color: AppColorRoles.textMuted(isDark),
                                   ),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    'course.noCourses'.tr(),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(
+                                          color: AppColorRoles.textSecondary(
+                                            isDark,
+                                          ),
+                                        ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ],
-                        ),
-                      ),
                     )
                   else
                     // Grid or List view with sorted courses and staggered animation

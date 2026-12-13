@@ -12,12 +12,16 @@ class RoadmapPathPainter extends CustomPainter {
   final List<Color> segmentColors;
   final List<bool> segmentSolid;
   final double nodeRadius;
+  final bool isChristmasWinter;
+  final Color festiveGoldColor;
 
   RoadmapPathPainter({
     required this.nodeCenters,
     required this.segmentColors,
     required this.segmentSolid,
     this.nodeRadius = 40.0,
+    this.isChristmasWinter = false,
+    this.festiveGoldColor = const Color(0xFFF2C66D),
   });
 
   @override
@@ -56,16 +60,47 @@ class RoadmapPathPainter extends CustomPainter {
       ..moveTo(start.dx, start.dy)
       ..cubicTo(ctrl1.dx, ctrl1.dy, ctrl2.dx, ctrl2.dy, end.dx, end.dy);
 
+    if (isChristmasWinter) {
+      // Soft snow-frosted trail halo underneath fairy lights
+      final haloPaint = Paint()
+        ..color = Colors.white.withValues(alpha: solid ? 0.55 : 0.30)
+        ..strokeWidth = solid ? 12 : 10
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round;
+      canvas.drawPath(path, haloPaint);
+    }
+
     final paint = Paint()
-      ..color = color.withValues(alpha: solid ? 0.9 : 0.4)
+      ..color = color.withValues(alpha: solid ? 0.92 : (isChristmasWinter ? 0.65 : 0.4))
       ..strokeWidth = solid ? 7 : 6
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
 
     if (solid) {
       canvas.drawPath(path, paint);
+      if (isChristmasWinter) {
+        _drawFairyDots(canvas, path, festiveGoldColor.withValues(alpha: 0.9));
+      }
     } else {
       _drawDashedPath(canvas, path, paint);
+      if (isChristmasWinter) {
+        _drawFairyDots(canvas, path, festiveGoldColor.withValues(alpha: 0.7));
+      }
+    }
+  }
+
+  void _drawFairyDots(Canvas canvas, Path src, Color dotColor) {
+    final metrics = src.computeMetrics();
+    final dotPaint = Paint()..color = dotColor;
+    for (final metric in metrics) {
+      double distance = 12;
+      while (distance < metric.length - 8) {
+        final pos = metric.getTangentForOffset(distance)?.position;
+        if (pos != null) {
+          canvas.drawCircle(pos, 2.3, dotPaint);
+        }
+        distance += 24;
+      }
     }
   }
 
@@ -91,5 +126,6 @@ class RoadmapPathPainter extends CustomPainter {
   bool shouldRepaint(RoadmapPathPainter oldDelegate) =>
       !listEquals(nodeCenters, oldDelegate.nodeCenters) ||
       !listEquals(segmentColors, oldDelegate.segmentColors) ||
-      !listEquals(segmentSolid, oldDelegate.segmentSolid);
+      !listEquals(segmentSolid, oldDelegate.segmentSolid) ||
+      isChristmasWinter != oldDelegate.isChristmasWinter;
 }

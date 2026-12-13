@@ -149,6 +149,7 @@ class ReviewResultEntity {
   final int newRepetitions;
   final DateTime nextReviewDate;
   final DateTime reviewedAt;
+  final VocabularyStatus? newStatus;
 
   const ReviewResultEntity({
     required this.userVocabularyId,
@@ -159,5 +160,6 @@ class ReviewResultEntity {
     required this.newRepetitions,
     required this.nextReviewDate,
     required this.reviewedAt,
+    this.newStatus,
   });
 }

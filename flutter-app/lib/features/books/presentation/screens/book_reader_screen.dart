@@ -28,7 +28,7 @@ class BookReaderScreen extends StatefulWidget {
 }
 
 class _BookReaderScreenState extends State<BookReaderScreen> {
-  final PageController _pageController = PageController();
+  late final PageController _pageController;
 
   /// Time with the book open is practice, credited in idempotent chunks and
   /// only while the learner is actually turning pages.
@@ -40,6 +40,8 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
   @override
   void initState() {
     super.initState();
+    final initialPage = context.read<BookProvider>().currentPage;
+    _pageController = PageController(initialPage: initialPage);
     _readingTime = ContentTimeTracker(
       source: 'book',
       sourceIdPrefix: 'read:${widget.book.id}',
@@ -48,11 +50,14 @@ class _BookReaderScreenState extends State<BookReaderScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final provider = context.read<BookProvider>();
       await provider.loadBookText();
-      // Jump to last read position
-      if (provider.currentPage > 0 && _pageController.hasClients) {
-        _pageController.jumpToPage(provider.currentPage);
-      }
-      _refreshBookmarkState();
+      // Jump after the post-load rebuild mounts PageView.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (provider.currentPage > 0 && _pageController.hasClients) {
+          _pageController.jumpToPage(provider.currentPage);
+        }
+        _refreshBookmarkState();
+      });
     });
   }
 

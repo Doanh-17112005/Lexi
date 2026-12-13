@@ -46,7 +46,8 @@
     "dayCount": {
       "one": "{} 天",
       "other": "{} 天"
-    }
+    },
+    "loadMore": "加载更多"
   },
   "auth": {
     "login": "登录",
@@ -285,7 +286,22 @@
     "recTypeVocab": "词汇",
     "recTypeVideo": "视频",
     "recTypeNews": "新闻",
-    "recTypeOther": "推荐"
+    "recTypeOther": "推荐",
+    "universeAskLexi": "问问 Lexi",
+    "universeBrowseCourses": "全部课程",
+    "universeCompanionStage1": "星光火花",
+    "universeCompanionStage2": "轨道探索者",
+    "universeCompanionStage3": "星云航行者",
+    "universeCompanionStage4": "新星导师",
+    "universeCompanionStatus": "已获 {xp} XP · 连续 {streak} 天",
+    "universeCoursesCount": "{count} 门已发布课程",
+    "universeHeroBadge": "当前轨道",
+    "universeMistakes": "错题本",
+    "universeSpeakLab": "练习实验室",
+    "universeStartSubtitle": "开启首个引导式 CEFR 模块或与 Lexi AI 对话练习。",
+    "universeStartTitle": "开启你的英语轨道",
+    "universeSubtitle": "你的英语宇宙",
+    "universeSwitchTheme": "切换浅色或深色模式"
   },
   "course": {
     "title": "课程",
@@ -334,7 +350,36 @@
     "courseCount": {
       "one": "{} 门课程",
       "other": "{} 门课程"
-    }
+    },
+    "galaxyAchievementsCount": "{unlocked}/{total}",
+    "galaxyCourseDetails": "课程详情",
+    "galaxyMilestoneCompletedBody": "你已完成本星球所有已发布课程，可随时复习巩固。",
+    "galaxyMilestoneProgressBody": "本星球已完成 {done}/{total} 节课程。",
+    "galaxyMilestoneTitle": "达成轨道里程碑！",
+    "galaxyNoContentBody": "此处仅显示已审核发布的课程。请探索其他 CEFR 星球或稍后再试。",
+    "galaxyNoContentTitle": "该轨道暂无已发布课程",
+    "galaxyPathHint": "选择一个 CEFR 星球以查看真实单元和课程。",
+    "galaxyResumeLesson": "继续学习",
+    "galaxyReviewLesson": "复习",
+    "galaxyStartLesson": "开始",
+    "galaxyStatusActive": "学习中",
+    "galaxyStatusAvailable": "就绪",
+    "galaxyStatusCompleted": "已掌握",
+    "galaxyStatusEmpty": "未探索",
+    "galaxyStatusLocked": "已锁定",
+    "galaxySubtitle": "CEFR A1–C2 学习旅程",
+    "galaxyTitle": "Lexi Galaxy",
+    "galaxyUnitProgress": "已完成 {done}/{total}",
+    "galaxyViewList": "列表",
+    "galaxyViewMap": "星系",
+    "galaxyWorldA1Tag": "基础与初入轨道",
+    "galaxyWorldA2Tag": "日常交流",
+    "galaxyWorldB1Tag": "实用流利度",
+    "galaxyWorldB2Tag": "专业深度表达",
+    "galaxyWorldC1Tag": "学术与雅思",
+    "galaxyWorldC2Tag": "母语级精通",
+    "galaxyWorldNotLinked": "暂无关联到 {cefr} 的已发布课程。",
+    "galaxyWorldsSummary": "{active} 个活跃 · {total} 个 CEFR 星球"
   },
   "lesson": {
     "sessionTitle": "学习",
@@ -452,7 +497,13 @@
     "easyDifficulty": "简单的",
     "perfectDifficulty": "完美的！",
     "blackout": "停电 (0)",
-    "perfectFive": "完美 (5)"
+    "perfectFive": "完美 (5)",
+    "savedWordsTooltip": "已标记的单词",
+    "freshDailyDeckTooltip": "切换今日新卡片",
+    "statusMastered": "已掌握",
+    "statusLearning": "学习中",
+    "savedWordsTitle": "已标记词汇",
+    "savedWordsEmpty": "此分类下暂无单词。"
   },
   "voice": {
     "practiceTitle": "发声练习",
@@ -1126,7 +1177,12 @@
     "playAgainButton": "再玩一次",
     "backToGamesButton": "返回游戏",
     "xpNotAwarded": "XP was not awarded. Your game result is preserved.",
-    "retryXp": "Retry XP award"
+    "retryXp": "Retry XP award",
+    "changeModeButton": "切换模式",
+    "changeModeTitle": "切换模式与等级",
+    "playNextNewSet": "继续 — 新词组",
+    "replayThisRound": "重玩本轮",
+    "reviewMistakesButton": "复习错词"
   },
   "spellingBee": {
     "wordProgress": "字{current}/{total}",
@@ -1144,14 +1200,17 @@
     "abandonTitle": "Quit game?",
     "abandonBody": "XP will be based on words answered correctly so far.",
     "keepPlaying": "Keep playing",
-    "quit": "Quit"
+    "quit": "Quit",
+    "tapToListen": "点击收听"
   },
   "wordScramble": {
     "wordProgress": "{total}的字{current}",
     "yourAnswerLabel": "您的答案：",
     "availableLettersLabel": "可用字母：",
     "hintButton": "暗示",
-    "skipButton": "跳过"
+    "skipButton": "跳过",
+    "fullDefinitionLabel": "完整释义",
+    "hintCardLabel": "提示"
   },
   "fillBlank": {
     "questionProgress": "问题 {current}/{total}",
@@ -1169,7 +1228,8 @@
     "hint3Label": "提示3",
     "hintFreeLabel": "自由的",
     "hintUsedLabel": "用过的",
-    "wordRevealLabel": "这个词是：{word}"
+    "wordRevealLabel": "这个词是：{word}",
+    "answerRevealLabel": "未完成"
   },
   "grammarQuiz": {
     "questionProgress": "问题 {current}/{total}",
@@ -1419,7 +1479,13 @@
     "answerIncorrect": "回答错误",
     "savingAnswer": "正在保存答案...",
     "answerSaveFailed": "答案未保存。请检查连接后重试。",
-    "retrySave": "重新保存"
+    "retrySave": "重新保存",
+    "deepExplainButton": "深度解析",
+    "flaggedForReview": "已标记复习",
+    "moreExamplesButton": "更多例句",
+    "reviewThisItem": "复习此项",
+    "saveToNotebook": "保存到笔记本",
+    "savedToNotebook": "已保存"
   },
   "learning": {
     "checkAnswer": "检查答案",
@@ -1563,7 +1629,23 @@
     "tagCrawl": "采集",
     "tagSociety": "社会",
     "tagSeed": "种子词",
-    "tagHistory": "历史"
+    "tagHistory": "历史",
+    "addToFlashcardsBtn": "添加到记忆卡",
+    "addedToFlashcardsShort": "已添加到记忆卡！",
+    "sensesLabel": "词义辨析",
+    "collocationsLabel": "常用搭配",
+    "synonymsAntonymsLabel": "同义词与反义词",
+    "synonymsLabel": "同义词",
+    "antonymsLabel": "反义词",
+    "commonMistakesLabel": "常见错误",
+    "memoryTipLabel": "记忆技巧",
+    "wordAndDefinitionRequired": "请输入单词和释义。",
+    "tapToRecord": "点击录音",
+    "micPermissionRequired": "需要麦克风权限。",
+    "recordingStartFailed": "无法开始录音：{error}",
+    "recordingEmpty": "未采集到录音，请重试。",
+    "recordingStopFailed": "无法停止录音：{error}",
+    "recordingPlayFailed": "无法播放录音：{error}"
   },
   "legal": {
     "privacy_title": "隐私政策",
@@ -1727,7 +1809,8 @@
     "markReviewed": "Mark reviewed",
     "delete": "Delete",
     "deleteTitle": "Delete mistake?",
-    "deleteMessage": "This removes the item from your notebook."
+    "deleteMessage": "This removes the item from your notebook.",
+    "practiceCount": "错题练习 ({count})"
   },
   "vocabQuiz": {
     "title": "Vocabulary Quiz",
@@ -1783,5 +1866,76 @@
       "news": "新闻",
       "book": "书籍"
     }
+  },
+  "writingDiff": {
+    "title": "AI 写作对比与 B2/C1 润色",
+    "subtitle": "直观对比原句与更自然的 B2/C1 表达及详细说明。",
+    "inlineMode": "行内对比",
+    "sideBySideMode": "并排对比 (原文 vs. B2/C1)",
+    "originalLabel": "你的原文",
+    "upgradedLabel": "{level} 升级版本",
+    "targetLevelLabel": "目标:",
+    "loading": "正在分析表达并生成 B2/C1 润色版本...",
+    "emptyNoIssues": "你的写作在该目标等级下已经非常自然！",
+    "retry": "重新分析",
+    "explanationsTitle": "逐处修改说明",
+    "saveToMistakeNotebook": "保存到错题本",
+    "savedToMistakeNotebook": "已保存到错题本",
+    "saveSuccess": "已保存到错题本以便复习。",
+    "saveError": "暂时无法保存，请重试。",
+    "categoryVietlish": "母语直译",
+    "categoryGrammar": "语法",
+    "categoryWordChoice": "用词选择",
+    "categoryCohesion": "衔接连贯",
+    "tapHint": "点击高亮片段即可查看修改原因。",
+    "openDiffButton": "查看 AI 对比润色",
+    "loadError": "暂时无法生成 AI 写作对比。"
+  },
+  "weeklyRecap": {
+    "bannerBadge": "每周 AI 总结",
+    "bannerTitle": "你的本周学习报告",
+    "bannerSubtitle": "查看进步最快技能、高频 Top 3 错题及 5 题专项小测。",
+    "bannerCta": "查看周报",
+    "screenTitle": "你的本周学习报告",
+    "periodLabel": "第 {week} 周 ({start} – {end})",
+    "weeklyXp": "本周 XP",
+    "streakDays": "连续打卡",
+    "wordsReviewed": "复习词汇",
+    "activeDays": "学习天数",
+    "card1Title": "本周进步最快技能",
+    "mostImprovedBadge": "进步最快",
+    "beforeLabel": "上周",
+    "afterLabel": "当前",
+    "deltaLabel": "变化",
+    "noHistoryYet": "基准周",
+    "allSkillsComparison": "六项技能对比",
+    "card2Title": "高频 Top 3 错题",
+    "mistakeCountBadge": "出错 {count} 次",
+    "sampleLabel": "近期错例",
+    "quickTipLabel": "速记提示",
+    "emptyErrorsTitle": "本周暂无重复错题！",
+    "emptyErrorsSubtitle": "你仍可进行 5 题快速小测巩固重点语法。",
+    "ctaStartQuiz": "攻克这 3 类错题 (5题小测)",
+    "ctaStartPracticeQuiz": "开始 5 题快速小测",
+    "quizTitle": "本周错题专项小测",
+    "questionProgress": "第 {current}/{total} 题",
+    "fillBlankHint": "请输入英文答案...",
+    "previous": "上一题",
+    "next": "下一题",
+    "submitQuiz": "提交评分",
+    "submitting": "评分中...",
+    "resultTitle": "专项小测结果",
+    "scoreLabel": "答对 {correct}/{total} 题",
+    "xpEarned": "+{xp} XP 奖励",
+    "mistakesResolved": "已更新 {count} 条错题本记录",
+    "yourAnswer": "你的答案",
+    "correctAnswer": "正确答案",
+    "explanationLabel": "详细解析",
+    "ruleLabel": "速记规则",
+    "backToRecap": "返回周报",
+    "retakeQuiz": "再练 5 题",
+    "loadError": "暂时无法加载本周报告，请重试。",
+    "blankAnswer": "（未作答）",
+    "answeredCount": "已作答 {answered}/{total}"
   }
 }

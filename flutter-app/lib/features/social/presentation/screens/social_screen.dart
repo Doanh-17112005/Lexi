@@ -2,6 +2,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/core/widgets/widgets.dart';
 import 'package:lexilingo_app/features/social/presentation/providers/social_provider.dart';
 import 'package:lexilingo_app/features/social/domain/entities/social_entities.dart';
@@ -64,9 +65,13 @@ class _SocialScreenState extends State<SocialScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = AppColorRoles.primary(isDark);
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
+    final primaryColor = isWinter ? u.teal : AppColorRoles.primary(isDark);
     return Scaffold(
+      backgroundColor: isWinter ? Colors.transparent : null,
       appBar: AppBar(
+        backgroundColor: isWinter ? u.surface : null,
         title: Text('social.friends'.tr()),
         centerTitle: true,
         bottom: TabBar(
@@ -189,6 +194,18 @@ class _SocialScreenState extends State<SocialScreen>
 
   Widget _buildEmptyFeed() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
+    if (u.isChristmasWinter) {
+      return WinterEmptyState(
+        title: 'social.noActivityYet'.tr(),
+        description: 'social.followFriendsToSeeActivity'.tr(),
+        actionLabel: 'social.findFriends'.tr(),
+        actionIcon: Icons.person_add_rounded,
+        onAction: _showSearchSheet,
+        mascotExpression: OtterExpression.encouraging,
+        santaCostume: true,
+      );
+    }
     final primaryColor = AppColorRoles.primary(isDark);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 24),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:lexilingo_app/core/widgets/app_back_button.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/network/api_config.dart';
@@ -90,6 +91,7 @@ class _YouTubeExploreScreenState extends State<YouTubeExploreScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
 
     return PopScope(
       canPop: false,
@@ -97,9 +99,9 @@ class _YouTubeExploreScreenState extends State<YouTubeExploreScreen>
         if (!didPop) _onBackPressed();
       },
       child: Scaffold(
-        backgroundColor: isDark
-            ? AppColors.backgroundDark
-            : const Color(0xFFF7F8FC),
+        backgroundColor: u.isChristmasWinter
+            ? Colors.transparent
+            : (isDark ? AppColors.backgroundDark : const Color(0xFFF7F8FC)),
         body: SafeArea(
           child: Column(
             children: [
@@ -142,15 +144,27 @@ class _YouTubeExploreScreenState extends State<YouTubeExploreScreen>
   // ──────────────────────────────────────
 
   Widget _buildHeader(bool isDark) {
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Row(
         children: [
           AppBackButton(
             onPressed: _onBackPressed,
-            color: isDark ? Colors.white : AppColors.textDark,
+            color: isWinter
+                ? u.textPrimary
+                : (isDark ? Colors.white : AppColors.textDark),
           ),
           const SizedBox(width: 10),
+          if (isWinter) ...[
+            const OtterMascotWidget(
+              expression: OtterExpression.listening,
+              santaCostume: true,
+              size: 36,
+            ),
+            const SizedBox(width: 10),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -160,13 +174,16 @@ class _YouTubeExploreScreenState extends State<YouTubeExploreScreen>
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.3,
+                    color: isWinter ? u.textPrimary : null,
                   ),
                 ),
                 Text(
                   'youtube.learnThroughVideo'.tr(),
                   style: TextStyle(
                     fontSize: 12,
-                    color: isDark ? Colors.white38 : AppColors.textGrey,
+                    color: isWinter
+                        ? u.textMuted
+                        : (isDark ? Colors.white38 : AppColors.textGrey),
                   ),
                 ),
               ],

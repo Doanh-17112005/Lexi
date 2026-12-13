@@ -3,6 +3,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/illustrated/lexi_illustrated_widgets.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
 import 'package:lexilingo_app/features/games/presentation/providers/games_provider.dart';
 import 'package:lexilingo_app/features/games/presentation/widgets/xp_progress_bar.dart';
@@ -13,19 +15,116 @@ import 'package:lexilingo_app/features/games/presentation/widgets/daily_challeng
 import 'package:lexilingo_app/features/progress/domain/entities/daily_challenge_entity.dart'
     as progress;
 import 'package:lexilingo_app/features/progress/presentation/providers/daily_challenges_provider.dart';
-import 'package:lexilingo_app/features/games/presentation/screens/word_scramble_screen.dart';
 import 'package:lexilingo_app/features/games/presentation/screens/fill_blank_screen.dart';
-import 'package:lexilingo_app/features/games/presentation/screens/matching_game_screen.dart';
-import 'package:lexilingo_app/features/games/presentation/screens/spelling_bee_screen.dart';
+import 'package:lexilingo_app/features/games/presentation/screens/game_result_screen.dart';
 import 'package:lexilingo_app/features/games/presentation/screens/grammar_quiz_screen.dart';
 import 'package:lexilingo_app/features/games/presentation/screens/hangman_screen.dart';
+import 'package:lexilingo_app/features/games/presentation/screens/matching_game_screen.dart';
+import 'package:lexilingo_app/features/games/presentation/screens/played_vocabulary_screen.dart';
+import 'package:lexilingo_app/features/games/presentation/screens/spelling_bee_screen.dart';
+import 'package:lexilingo_app/features/games/presentation/screens/word_scramble_screen.dart';
 
 /// Main games hub screen — entry point for all English games.
 ///
 /// Displays XP progress, streak, daily XP cap, level selector, game grid,
-/// and a leaderboard preview.
+/// played vocabulary history entrypoint, and a leaderboard preview.
 class GamesHubScreen extends StatefulWidget {
   const GamesHubScreen({super.key});
+
+  /// Shared launcher used by `PlayedVocabularyScreen`, `GameResultScreen`,
+  /// and continuous rounds.
+  static Widget buildGameScreen(
+    GameType gameType, {
+    String mode = 'new',
+    String? sourceSessionId,
+    List<String>? wordIds,
+    String? level,
+    String? topic,
+    String? variant,
+    String? difficulty,
+  }) {
+    GameResultScreen.registeredScreenBuilder ??= GamesHubScreen.buildGameScreen;
+    GameResultScreen.registeredPlayedVocabularyOpener ??= openPlayedVocabulary;
+    return switch (gameType) {
+      GameType.wordScramble => WordScrambleScreen(
+        mode: mode,
+        sourceSessionId: sourceSessionId,
+        wordIds: wordIds,
+        level: level,
+        topic: topic,
+        difficulty: difficulty,
+      ),
+      GameType.matching => MatchingGameScreen(
+        mode: mode,
+        sourceSessionId: sourceSessionId,
+        wordIds: wordIds,
+        level: level,
+        topic: topic,
+        variant: variant,
+        difficulty: difficulty,
+      ),
+      GameType.spellingBee => SpellingBeeScreen(
+        mode: mode,
+        sourceSessionId: sourceSessionId,
+        wordIds: wordIds,
+        level: level,
+        topic: topic,
+        difficulty: difficulty,
+      ),
+      GameType.hangman => HangmanScreen(
+        mode: mode,
+        sourceSessionId: sourceSessionId,
+        wordIds: wordIds,
+        level: level,
+        topic: topic,
+        difficulty: difficulty,
+      ),
+      GameType.fillBlank => FillBlankScreen(
+        mode: mode,
+        sourceSessionId: sourceSessionId,
+        wordIds: wordIds,
+        level: level,
+        topic: topic,
+        difficulty: difficulty,
+      ),
+      GameType.grammarQuiz => GrammarQuizScreen(
+        mode: mode,
+        sourceSessionId: sourceSessionId,
+        wordIds: wordIds,
+        level: level,
+        topic: topic,
+        difficulty: difficulty,
+      ),
+    };
+  }
+
+  /// Opens [PlayedVocabularyScreen] with direct re-launch into any game mode.
+  static void openPlayedVocabulary(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PlayedVocabularyScreen(
+          onLaunchGame: (
+            ctx,
+            gameType,
+            wordIds, {
+            mode = 'replay',
+            level,
+            topic,
+          }) {
+            final screen = GamesHubScreen.buildGameScreen(
+              gameType,
+              mode: mode,
+              wordIds: wordIds,
+              level: level,
+              topic: topic,
+            );
+            Navigator.of(ctx).push(MaterialPageRoute(builder: (_) => screen));
+          },
+        ),
+      ),
+    );
+  }
 
   @override
   State<GamesHubScreen> createState() => _GamesHubScreenState();
@@ -44,6 +143,9 @@ class _GamesHubScreenState extends State<GamesHubScreen>
   @override
   void initState() {
     super.initState();
+    GameResultScreen.registeredScreenBuilder ??= GamesHubScreen.buildGameScreen;
+    GameResultScreen.registeredPlayedVocabularyOpener ??=
+        GamesHubScreen.openPlayedVocabulary;
     _podiumController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),
@@ -78,93 +180,322 @@ class _GamesHubScreenState extends State<GamesHubScreen>
   }
 
   void _navigateToGame(BuildContext context, GameType gameType) {
-    Widget screen;
-    switch (gameType) {
-      case GameType.wordScramble:
-        screen = const WordScrambleScreen();
-      case GameType.fillBlank:
-        screen = const FillBlankScreen();
-      case GameType.matching:
-        screen = const MatchingGameScreen();
-      case GameType.spellingBee:
-        screen = const SpellingBeeScreen();
-      case GameType.grammarQuiz:
-        screen = const GrammarQuizScreen();
-      case GameType.hangman:
-        screen = const HangmanScreen();
-    }
+    final provider = context.read<GamesProvider>();
+    final screen = GamesHubScreen.buildGameScreen(
+      gameType,
+      level: provider.selectedLevel,
+      topic: provider.selectedTopic,
+      difficulty: provider.selectedDifficulty,
+    );
     Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  }
+
+  void _openPlayedVocabulary(BuildContext context) {
+    GamesHubScreen.openPlayedVocabulary(context);
   }
 
   @override
   Widget build(BuildContext context) {
+    GameResultScreen.registeredScreenBuilder ??= GamesHubScreen.buildGameScreen;
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final titleColor = isDark ? AppColors.textInverted : AppColors.textDark;
+    final titleColor = isWinter
+        ? u.textPrimary
+        : (isDark ? AppColors.textInverted : AppColors.textDark);
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
-      body: Consumer2<GamesProvider, DailyChallengesProvider>(
-        builder: (context, provider, challengesProvider, _) {
-          return Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1180),
-              child: CustomScrollView(
-                slivers: [
-                  _buildAppBar(provider, titleColor),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: 16),
-                          _buildXpHeader(provider),
-                          const SizedBox(height: 16),
-                          _buildDailyChallenge(context, challengesProvider),
-                          const SizedBox(height: 20),
-                          _buildLevelPicker(provider),
-                          const SizedBox(height: 20),
-                          _buildSectionTitle(
-                            'gamesHub.gamesSectionTitle'.tr(),
-                            titleColor,
-                          ),
-                          const SizedBox(height: 12),
-                          _buildGameGrid(context, provider),
-                          const SizedBox(height: 24),
-                          _buildSectionTitle(
-                            'gamesHub.leaderboardSectionTitle'.tr(),
-                            titleColor,
-                          ),
-                          const SizedBox(height: 12),
-                          _buildLeaderboard(provider),
-                          const SizedBox(height: 32),
-                        ],
+      backgroundColor: isWinter
+          ? Colors.transparent
+          : Theme.of(context).colorScheme.surfaceContainer,
+      body: ChristmasGameArenaWrapper(
+        child: Consumer2<GamesProvider, DailyChallengesProvider>(
+          builder: (context, provider, challengesProvider, _) {
+            return Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1180),
+                child: CustomScrollView(
+                  slivers: [
+                    _buildAppBar(provider, titleColor, u),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 16),
+                            if (isWinter) ...[
+                              _buildWinterHeroBanner(context, provider),
+                              const SizedBox(height: 14),
+                            ],
+                            _buildIllustratedShowcase(
+                              context,
+                              provider,
+                              challengesProvider,
+                            ),
+                            const SizedBox(height: 14),
+                            _buildPlayedVocabularyEntryCard(context),
+                            const SizedBox(height: 16),
+                            _buildXpHeader(provider),
+                            const SizedBox(height: 16),
+                            _buildDailyChallenge(context, challengesProvider),
+                            const SizedBox(height: 20),
+                            _buildLevelPicker(provider),
+                            const SizedBox(height: 20),
+                            _buildSectionTitle(
+                              'gamesHub.gamesSectionTitle'.tr(),
+                              titleColor,
+                            ),
+                            const SizedBox(height: 12),
+                            _buildGameGrid(context, provider),
+                            const SizedBox(height: 24),
+                            _buildSectionTitle(
+                              'gamesHub.leaderboardSectionTitle'.tr(),
+                              titleColor,
+                            ),
+                            const SizedBox(height: 12),
+                            _buildLeaderboard(provider),
+                            const SizedBox(height: 32),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
 
-  SliverAppBar _buildAppBar(GamesProvider provider, Color titleColor) {
-    return SliverAppBar(
-      floating: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      elevation: 0,
-      title: Text(
-        'gamesHub.title'.tr(),
-        style: TextStyle(
-          color: titleColor,
-          fontWeight: FontWeight.bold,
-          fontSize: 20,
+  String _grammarDifficultyLabel(String difficulty, bool isVi) {
+    switch (difficulty) {
+      case 'easy':
+        return isVi ? 'Dễ' : 'Easy';
+      case 'hard':
+        return isVi ? 'Khó' : 'Hard';
+      default:
+        return isVi ? 'Trung bình' : 'Medium';
+    }
+  }
+
+  Widget _buildIllustratedShowcase(
+    BuildContext context,
+    GamesProvider provider,
+    DailyChallengesProvider challengesProvider,
+  ) {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final selectedChallenge = _selectDailyChallenge(challengesProvider);
+    final difficultyLabel = _grammarDifficultyLabel(
+      provider.selectedGrammarDifficulty,
+      isVi,
+    );
+    final challengeDescription = selectedChallenge != null
+        ? toGameDailyChallenge(selectedChallenge).description
+        : (isVi
+            ? 'Chinh phục 6 mini-game từ vựng, chính tả và ngữ pháp để tích lũy XP.'
+            : 'Play 6 vocabulary, spelling, matching, and grammar challenges to earn XP.');
+    final arenaMetric = challengesProvider.totalChallenges > 0
+        ? '${challengesProvider.completedCount}/${challengesProvider.totalChallenges} ${isVi ? 'hoàn thành' : 'done'}'
+        : '${GameType.values.length} ${isVi ? 'trò chơi' : 'games'}';
+
+    final grammarCard = LexiIllustratedCard(
+      scene: LexiIllustrationSceneType.grammarCefr,
+      badgeLabel: 'CEFR ${provider.selectedLevel}',
+      badgeIcon: Icons.school_rounded,
+      title: isVi
+          ? 'Ngữ pháp theo CEFR & Thử thách'
+          : 'Grammar by CEFR & Challenge',
+      description: isVi
+          ? 'Luyện cấu trúc câu theo trình độ ${provider.selectedLevel} với 3 mức độ ($difficultyLabel).'
+          : 'Practice grammar structures tuned to ${provider.selectedLevel} across 3 challenge tiers.',
+      metricLabel: difficultyLabel,
+      metricIcon: Icons.tune_rounded,
+      ctaLabel: isVi ? 'Làm quiz' : 'Start quiz',
+      compact: true,
+      titleMaxLines: 1,
+      descriptionMaxLines: 2,
+      cues: [
+        LexiIllustrationCue(
+          label: provider.selectedLevel,
+          icon: Icons.stairs_rounded,
+          tone: LexiCueTone.teal,
+          alignment: Alignment.topLeft,
+        ),
+        LexiIllustrationCue(
+          label: difficultyLabel,
+          icon: Icons.auto_awesome_rounded,
+          tone: LexiCueTone.violet,
+          alignment: Alignment.topRight,
+        ),
+      ],
+      onTap: () => _navigateToGame(context, GameType.grammarQuiz),
+    );
+
+    final arenaCard = LexiIllustratedCard(
+      scene: LexiIllustrationSceneType.gamesPractice,
+      badgeLabel: isVi ? 'Đấu trường trò chơi' : 'Games Arena',
+      badgeIcon: Icons.sports_esports_rounded,
+      title: isVi
+          ? '6 Mini-game & Thử thách ngày'
+          : '6 Mini-Games & Daily Challenge',
+      description: challengeDescription,
+      metricLabel: arenaMetric,
+      metricIcon: challengesProvider.totalChallenges > 0
+          ? Icons.flag_rounded
+          : Icons.extension_rounded,
+      ctaLabel: selectedChallenge?.isCompleted == true
+          ? (isVi ? 'Nhận thưởng' : 'Claim reward')
+          : (isVi ? 'Chơi ngay' : 'Play now'),
+      compact: true,
+      titleMaxLines: 1,
+      descriptionMaxLines: 2,
+      cues: [
+        LexiIllustrationCue(
+          label: '${GameType.values.length} ${isVi ? 'game' : 'games'}',
+          icon: Icons.grid_view_rounded,
+          tone: LexiCueTone.coral,
+          alignment: Alignment.topLeft,
+        ),
+        LexiIllustrationCue(
+          label: provider.streakDays > 0
+              ? '${provider.streakDays}d ${isVi ? 'chuỗi' : 'streak'}'
+              : provider.selectedLevel,
+          icon: Icons.local_fire_department_rounded,
+          tone: LexiCueTone.amber,
+          alignment: Alignment.bottomRight,
+        ),
+      ],
+      onTap: () {
+        if (selectedChallenge != null) {
+          _handleDailyChallengeTap(selectedChallenge, challengesProvider);
+          return;
+        }
+        _navigateToGame(context, GameType.wordScramble);
+      },
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 640) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: grammarCard),
+              const SizedBox(width: 14),
+              Expanded(child: arenaCard),
+            ],
+          );
+        }
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            grammarCard,
+            const SizedBox(height: 14),
+            arenaCard,
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildPlayedVocabularyEntryCard(BuildContext context) {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    return LexiIllustratedBanner(
+      scene: LexiIllustrationSceneType.flashcardsReview,
+      badgeLabel: isVi ? 'Kho từ đã gặp' : 'Encounter History',
+      badgeIcon: Icons.history_edu_rounded,
+      title: isVi ? 'Từ vựng đã từng chơi' : 'My Played Vocabulary',
+      description: isVi
+          ? 'Xem lại tất cả từ đã gặp trong các mini-game, lọc từ hay sai và chơi lại bộ từ đã chọn.'
+          : 'Review every word encountered in games, filter missed words, and replay custom word sets.',
+      metricLabel: isVi ? 'Ôn tập & Lọc thông minh' : 'Smart Review',
+      metricIcon: Icons.filter_list_rounded,
+      ctaLabel: isVi ? 'Mở kho từ' : 'Open list',
+      compact: true,
+      onTap: () => _openPlayedVocabulary(context),
+    );
+  }
+
+  Widget _buildWinterHeroBanner(BuildContext context, GamesProvider provider) {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final u = context.universe;
+    final dailyXp = provider.dailyXpToday;
+    final dailyCap = dailyXp + provider.dailyCapRemaining;
+    final progress = dailyCap > 0 ? (dailyXp / dailyCap).clamp(0.0, 1.0) : 0.0;
+    return WinterHeroCard(
+      badgeLabel: isVi ? 'Mùa Đông Giáng Sinh' : 'Christmas Winter Arena',
+      title: isVi
+          ? 'Thử thách lễ hội cùng Lexi'
+          : 'Winter Games with Lexi',
+      subtitle: isVi
+          ? 'Luyện tập 6 mini-game và giữ vững chuỗi ngày học mùa đông.'
+          : 'Play 6 festive vocabulary & grammar challenges to grow your streak.',
+      leading: const OtterMascotWidget(
+        expression: OtterExpression.happy,
+        santaCostume: true,
+        size: 56,
+      ),
+      trailing: WinterProgressRing(
+        progress: progress,
+        size: 58,
+        strokeWidth: 5.5,
+        progressColor: u.warmGold,
+        trackColor: Colors.white.withValues(alpha: 0.16),
+        centerChild: Text(
+          '${(progress * 100).round()}%',
+          style: TextStyle(
+            color: u.heroTextPrimary,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+          ),
         ),
       ),
+    );
+  }
+
+  SliverAppBar _buildAppBar(
+    GamesProvider provider,
+    Color titleColor,
+    UniverseTokens u,
+  ) {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final isWinter = u.isChristmasWinter;
+    return SliverAppBar(
+      floating: true,
+      backgroundColor: isWinter
+          ? u.headerGlassSurface
+          : Theme.of(context).colorScheme.surface,
+      elevation: 0,
+      title: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isWinter) ...[
+            Icon(Icons.park_rounded, size: 18, color: u.pineGreenText),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Text(
+              'gamesHub.title'.tr(),
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: titleColor,
+                fontWeight: FontWeight.bold,
+                fontSize: 20,
+              ),
+            ),
+          ),
+        ],
+      ),
       actions: [
+        IconButton(
+          icon: const Icon(Icons.history_edu_rounded),
+          tooltip: isVi ? 'Từ vựng đã từng chơi' : 'My Played Vocabulary',
+          onPressed: () => _openPlayedVocabulary(context),
+        ),
         Padding(
           padding: const EdgeInsets.only(right: 12),
           child: StreakIndicator(
@@ -222,15 +553,20 @@ class _GamesHubScreenState extends State<GamesHubScreen>
     final profile = provider.xpProfile;
     final dailyXp = provider.dailyXpToday;
     final dailyCap = dailyXp + provider.dailyCapRemaining;
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
 
     return Container(
-      padding: EdgeInsets.all(16),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: isWinter ? u.surface : Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
+        border: isWinter ? Border.all(color: u.frostBorder) : null,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
+            color: isWinter
+                ? u.shadowColor
+                : Colors.black.withValues(alpha: 0.06),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),

@@ -131,3 +131,53 @@ bool isVocabularyPublishedForLearner(Object? rawTags) {
   return classifyVocabularyPublication(rawTags) ==
       ContentPublicationStatus.published;
 }
+
+const Set<String> _internalVocabularyMetadataTags = <String>{
+  'confirmed_source',
+  'source_verified',
+  'verified',
+  'ai_generated',
+  'staging_7k',
+  'anki_categorized_staging',
+  'published',
+  'is_published',
+  'draft',
+  'needs_review',
+  'approved',
+  'quarantined',
+  'conflict',
+  'blocked',
+  'audio_only',
+  'auto',
+  'crawl',
+  'seed',
+  'basic_200',
+  'core-vocab',
+  'lesson',
+};
+
+final RegExp _learnerTopicTagPattern = RegExp(r'^[a-z][a-z0-9_-]{1,23}$');
+
+/// Whether [rawTag] is a clean learner-facing topic tag rather than internal
+/// QA, staging, or provenance metadata.
+bool isLearnerFacingTopicTag(String rawTag) {
+  final tag = normalizeVocabularyTopic(rawTag);
+  if (tag == null || tag.isEmpty) return false;
+  if (_internalVocabularyMetadataTags.contains(tag)) return false;
+  if (tag.contains('_source') ||
+      tag.contains('_staging') ||
+      tag.contains('_status')) {
+    return false;
+  }
+  if (tag.length > 24 || !_learnerTopicTagPattern.hasMatch(tag)) {
+    return false;
+  }
+  return true;
+}
+
+/// Filter [rawTags] down to deduplicated, canonical learner-facing topic tags.
+List<String> filterLearnerTopicTags(Object? rawTags) {
+  return normalizeVocabularyTags(rawTags)
+      .where(isLearnerFacingTopicTag)
+      .toList();
+}

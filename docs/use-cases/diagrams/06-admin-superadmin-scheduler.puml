@@ -1,0 +1,63 @@
+@startuml
+left to right direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+
+actor "Admin" as Admin
+actor "Super Admin" as SuperAdmin
+actor "System Scheduler" as Scheduler
+
+Admin <|-- SuperAdmin
+
+actor "Cloud LLM Providers" as CloudLLM <<External>>
+actor "Firebase FCM" as Firebase <<External>>
+actor "SMTP Email Gateway" as SMTP <<External>>
+
+rectangle "Nhóm 8, 9, 10: Quản trị Hệ thống và Tác vụ Tự động" {
+  package "8. Quản trị Vận hành (Admin)" {
+    usecase "UC39: Dashboard KPI và Analytics học liệu" as UC39
+    usecase "UC40: Quản lý Người dùng và tặng thưởng" as UC40
+    usecase "UC41: Quản lý Khóa học, Bài học, Từ vựng, Ngữ pháp và IELTS" as UC41
+    usecase "UC42: AI Content Studio và Kiểm duyệt Content Bank QA" as UC42
+    usecase "UC43: Quản lý Thành tựu, Shop và Banner" as UC43
+    usecase "UC44: Giám sát AI Quality, RBAC Logs và Sức khỏe" as UC44
+    usecase "UC45: Vận hành AI Agents\n[Chưa hoàn thành - Content Agent bị khóa]" as UC45
+  }
+  package "9. Quản trị Cấp cao (Super Admin)" {
+    usecase "UC46: Quản trị Admin và phân quyền RBAC" as UC46
+    usecase "UC47: Cấu hình AI Chat Proxy và AI Models" as UC47
+    usecase "UC48: CSDL, Seed dữ liệu và Reset API Quota" as UC48
+  }
+  package "10. Tác vụ Tự động (Celery Beat)" {
+    usecase "UC49: Gửi thông báo Streak, WOTD và Chiến dịch" as UC49
+    usecase "UC50: Tổng hợp Event Stream, Ranking tuần và Dọn dữ liệu" as UC50
+    usecase "UC51: Quét tự động nhắc ôn tập FSRS\n[Đang bị khóa]" as UC51
+  }
+}
+
+Admin -- UC39
+Admin -- UC40
+Admin -- UC41
+Admin -- UC42
+Admin -- UC43
+Admin -- UC44
+Admin -- UC45
+
+SuperAdmin -- UC46
+SuperAdmin -- UC47
+SuperAdmin -- UC48
+
+Scheduler -- UC49
+Scheduler -- UC50
+Scheduler -- UC51
+
+UC42 .> UC41 : <<extend>>\n(xuất bản học liệu mới)
+
+UC42 -- CloudLLM
+UC45 -- CloudLLM
+UC45 -- Firebase
+UC49 -- Firebase
+UC49 -- SMTP
+@enduml

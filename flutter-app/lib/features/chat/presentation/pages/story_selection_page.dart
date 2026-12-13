@@ -5,6 +5,8 @@ import 'package:lexilingo_app/core/widgets/cefr_badge.dart';
 import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/illustrated/lexi_illustrated_widgets.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import '../../domain/entities/story.dart';
 import '../providers/story_provider.dart';
 import '../utils/topic_icon_resolver.dart';
@@ -43,15 +45,18 @@ class _StorySelectionPageState extends State<StorySelectionPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final accent = AppColorRoles.primary(isDark);
+    final u = context.universe;
+    final accent = u.isChristmasWinter ? u.teal : AppColorRoles.primary(isDark);
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight),
       appBar: AppBar(
         toolbarHeight: 86,
-        backgroundColor: theme.scaffoldBackgroundColor,
+        backgroundColor: u.isChristmasWinter
+            ? u.surface
+            : theme.scaffoldBackgroundColor,
         elevation: 0,
         automaticallyImplyLeading: false,
         titleSpacing: 16,
@@ -133,7 +138,12 @@ class _StorySelectionPageState extends State<StorySelectionPage> {
                   Expanded(
                     child: provider.isLoading && provider.stories.isEmpty
                         ? const Center(child: LottieLoadingWidget.medium())
-                        : _buildStoryList(filteredStories, theme, isDark),
+                        : _buildStoryList(
+                            filteredStories,
+                            provider.stories.length,
+                            theme,
+                            isDark,
+                          ),
                   ),
                 ],
               ),
@@ -286,58 +296,155 @@ class _StorySelectionPageState extends State<StorySelectionPage> {
 
   Widget _buildStoryList(
     List<StoryListItem> stories,
+    int totalCount,
     ThemeData theme,
     bool isDark,
   ) {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final u = context.universe;
+    final banner = LexiIllustratedBanner(
+      scene: LexiIllustrationSceneType.speaking,
+      compact: true,
+      badgeLabel: isVi ? 'Nhập vai & Hội thoại' : 'Story Roleplay',
+      badgeIcon: Icons.record_voice_over_rounded,
+      title: isVi
+          ? 'Chọn chủ đề phiêu lưu cùng AI'
+          : 'Pick a real-world story adventure',
+      description: isVi
+          ? 'Thực hành nghe – nói theo tình huống đời thực từ A1 đến C2 với phản hồi tự nhiên.'
+          : 'Practice speaking and listening across everyday A1–C2 scenarios with guided AI feedback.',
+      metricLabel: 'storySelection.topicsAvailableCount'.tr(
+        namedArgs: {'total': '$totalCount'},
+      ),
+      metricIcon: Icons.forum_rounded,
+      trailing: u.isChristmasWinter
+          ? const OtterMascotWidget(
+              expression: OtterExpression.happy,
+              santaCostume: true,
+              size: 44,
+            )
+          : null,
+      cues: const [
+        LexiIllustrationCue(
+          label: 'Speaking',
+          icon: Icons.mic_rounded,
+          tone: LexiCueTone.coral,
+          alignment: Alignment.topLeft,
+        ),
+        LexiIllustrationCue(
+          label: 'Listening',
+          icon: Icons.headphones_rounded,
+          tone: LexiCueTone.violet,
+          alignment: Alignment.bottomRight,
+        ),
+      ],
+    );
+
     if (stories.isEmpty) {
-      return _buildEmptyState(isDark);
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          banner,
+          const SizedBox(height: 24),
+          _buildEmptyState(isDark),
+        ],
+      );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: stories.length + 1,
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 16, top: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'storySelection.popularScenariosTitle'.tr(),
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: AppColorRoles.textPrimary(isDark),
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 660;
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    banner,
+                    const SizedBox(height: 18),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'storySelection.popularScenariosTitle'.tr(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: AppColorRoles.textPrimary(isDark),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'storySelection.seeAllLink'.tr(),
+                          style: TextStyle(
+                            color: isDark
+                                ? AppColorRoles.primary(isDark)
+                                : theme.primaryColor,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                 ),
-                Text(
-                  'storySelection.seeAllLink'.tr(),
-                  style: TextStyle(
-                    color: isDark
-                        ? AppColorRoles.primary(isDark)
-                        : theme.primaryColor,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
-                ),
-              ],
+              ),
             ),
-          );
-        }
-
-        final story = stories[index - 1];
-        return _TopicListItem(
-          story: story,
-          onTap: () => _handleTopicSelection(story),
-          theme: theme,
-          isDark: isDark,
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              sliver: isWide
+                  ? SliverGrid(
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                            mainAxisExtent: 98,
+                          ),
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) => _TopicListItem(
+                          story: stories[index],
+                          onTap: () => _handleTopicSelection(stories[index]),
+                          theme: theme,
+                          isDark: isDark,
+                          bottomMargin: 0,
+                        ),
+                        childCount: stories.length,
+                      ),
+                    )
+                  : SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) => _TopicListItem(
+                          story: stories[index],
+                          onTap: () => _handleTopicSelection(stories[index]),
+                          theme: theme,
+                          isDark: isDark,
+                        ),
+                        childCount: stories.length,
+                      ),
+                    ),
+            ),
+          ],
         );
       },
     );
   }
 
   Widget _buildEmptyState(bool isDark) {
+    if (context.universe.isChristmasWinter) {
+      return WinterEmptyState(
+        title: 'storySelection.noTopicsFound'.tr(),
+        mascotExpression: OtterExpression.encouraging,
+        santaCostume: true,
+      );
+    }
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -381,6 +488,7 @@ class _TopicListItem extends StatelessWidget {
   final ThemeData theme;
   final bool isDark;
   final bool isWarming;
+  final double bottomMargin;
 
   const _TopicListItem({
     required this.story,
@@ -389,12 +497,13 @@ class _TopicListItem extends StatelessWidget {
     required this.isDark,
     // ignore: unused_element_parameter
     this.isWarming = false,
+    this.bottomMargin = 12,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.only(bottom: bottomMargin),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
@@ -444,10 +553,13 @@ class _TopicListItem extends StatelessWidget {
               // Info
               Expanded(
                 child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       story.title.en,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 16,
@@ -465,11 +577,17 @@ class _TopicListItem extends StatelessWidget {
                           color: AppColorRoles.textMuted(isDark),
                         ),
                         const SizedBox(width: 4),
-                        Text(
-                          'course.durationMin'.tr(namedArgs: {'count': '${story.estimatedMinutes}'}),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColorRoles.textMuted(isDark),
+                        Flexible(
+                          child: Text(
+                            'course.durationMin'.tr(
+                              namedArgs: {'count': '${story.estimatedMinutes}'},
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColorRoles.textMuted(isDark),
+                            ),
                           ),
                         ),
                       ],

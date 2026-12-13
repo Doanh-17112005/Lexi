@@ -18,6 +18,9 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <meta name="description" content="Learn English every day with AI conversations, lessons, vocabulary, and speaking practice.">
   <meta name="application-name" content="LexiLingo">
 
@@ -72,10 +75,99 @@
       height: 100vh;
       height: 100dvh;
     }
+
+    #lexi-boot-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: linear-gradient(160deg, #eff6ff 0%, #dbeafe 55%, #f0fdf4 100%);
+      color: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      transition: opacity 0.22s ease;
+    }
+
+    #lexi-boot-splash.lexi-splash-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .lexi-boot-ring {
+      width: 36px;
+      height: 36px;
+      border: 3px solid rgba(13, 148, 136, 0.22);
+      border-top-color: #0d9488;
+      border-radius: 999px;
+      animation: lexiSpin 0.85s linear infinite;
+    }
+
+    .lexi-boot-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .lexi-boot-sub {
+      font-size: 13px;
+      color: #475569;
+    }
+
+    @keyframes lexiSpin {
+      to { transform: rotate(360deg); }
+    }
   </style>
 
 </head>
 <body>
+  <div id="lexi-boot-splash" role="status" aria-live="polite" aria-label="Đang tải LexiLingo">
+    <div class="lexi-boot-ring" aria-hidden="true"></div>
+    <div class="lexi-boot-title">LexiLingo</div>
+    <div class="lexi-boot-sub">Đang khởi tạo không gian học tập...</div>
+  </div>
+  <script>
+    (function () {
+      var dismissed = false;
+      function dismissBootSplash() {
+        if (dismissed) return;
+        var el = document.getElementById('lexi-boot-splash');
+        if (!el) return;
+        dismissed = true;
+        el.classList.add('lexi-splash-hidden');
+        window.setTimeout(function () {
+          if (el && el.parentNode) el.parentNode.removeChild(el);
+        }, 250);
+      }
+      window.addEventListener('flutter-first-frame', dismissBootSplash, { once: true });
+      window.setTimeout(dismissBootSplash, 18000);
+    })();
+  </script>
+  <script>
+    (function () {
+      try {
+        var host = window.location && window.location.hostname;
+        if (host === '127.0.0.1' || host === 'localhost') {
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+              regs.forEach(function (reg) { reg.unregister(); });
+            }).catch(function () {});
+          }
+          if ('caches' in window) {
+            caches.keys().then(function (keys) {
+              keys.forEach(function (k) {
+                if (k.indexOf('flutter') !== -1) {
+                  caches.delete(k);
+                }
+              });
+            }).catch(function () {});
+          }
+        }
+      } catch (e) {}
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

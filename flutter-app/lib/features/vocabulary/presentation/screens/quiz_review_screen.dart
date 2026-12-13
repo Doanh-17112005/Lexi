@@ -2,11 +2,13 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/core/widgets/widgets.dart';
 import 'package:lexilingo_app/features/vocabulary/domain/entities/quiz_question_entity.dart';
 import 'package:lexilingo_app/features/vocabulary/presentation/providers/quiz_provider.dart';
 import 'package:lexilingo_app/features/vocabulary/presentation/screens/session_complete_screen.dart';
 import 'package:lexilingo_app/features/vocabulary/presentation/widgets/quiz_option_card.dart';
+import 'package:lexilingo_app/features/voice/presentation/widgets/speak_button.dart';
 
 /// Quizlet-style multiple-choice review over FSRS-due words.
 /// Tests each word in both directions (term ↔ meaning); results feed FSRS.
@@ -50,8 +52,11 @@ class _QuizReviewScreenState extends State<QuizReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final u = context.universe;
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -144,7 +149,11 @@ class _QuizBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final u = context.universe;
     final answered = provider.isAnswered;
+    final selected = provider.selectedIndex;
+    final isCorrect =
+        answered && selected != null && question.options[selected].isCorrect;
     final isTerm = question.direction == QuizDirection.termToMeaning;
     final promptLabel =
         isTerm ? 'vocabQuiz.term'.tr() : 'vocabQuiz.definition'.tr();
@@ -154,15 +163,38 @@ class _QuizBody extends StatelessWidget {
         // Progress bar
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              value: provider.progress,
-              minHeight: 8,
-              backgroundColor: theme.colorScheme.surfaceContainerHighest,
-              valueColor:
-                  const AlwaysStoppedAnimation(AppColors.greenSuccessBright),
-            ),
+          child: Row(
+            children: [
+              if (u.isChristmasWinter) ...[
+                OtterMascotWidget(
+                  expression: answered
+                      ? (isCorrect
+                            ? OtterExpression.celebrating
+                            : OtterExpression.encouraging)
+                      : OtterExpression.thinking,
+                  santaCostume: true,
+                  size: 32,
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: provider.progress,
+                    minHeight: 8,
+                    backgroundColor: u.isChristmasWinter
+                        ? u.surfaceAlt
+                        : theme.colorScheme.surfaceContainerHighest,
+                    valueColor: AlwaysStoppedAnimation(
+                      u.isChristmasWinter
+                          ? u.pineGreen
+                          : AppColors.greenSuccessBright,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
 
@@ -175,23 +207,40 @@ class _QuizBody extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
-                  color: theme.brightness == Brightness.dark
-                      ? AppColors.surfaceDarkMuted
-                      : Colors.white,
+                  color: u.isChristmasWinter
+                      ? u.surface
+                      : (theme.brightness == Brightness.dark
+                            ? AppColors.surfaceDarkMuted
+                            : Colors.white),
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: theme.colorScheme.outlineVariant),
+                  border: Border.all(
+                    color: u.isChristmasWinter
+                        ? u.frostBorder
+                        : theme.colorScheme.outlineVariant,
+                  ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      promptLabel,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.4,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          promptLabel,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.4,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (isTerm)
+                          SpeakIconButton(
+                            text: question.card.vocabularyItem.word,
+                            size: 20,
+                            color: AppColors.primary,
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -291,17 +340,51 @@ class _FeedbackBar extends StatelessWidget {
                 color: color,
               ),
               const SizedBox(width: 8),
-              Text(
-                isCorrect
-                    ? 'vocabQuiz.correct'.tr()
-                    : 'vocabQuiz.incorrect'.tr(),
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: color,
+              Expanded(
+                child: Text(
+                  isCorrect
+                      ? 'vocabQuiz.correct'.tr()
+                      : 'vocabQuiz.incorrect'.tr(),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
                 ),
               ),
+              SpeakIconButton(
+                text: provider.currentQuestion!.card.vocabularyItem.word,
+                size: 20,
+                color: AppColors.primary,
+              ),
             ],
+          ),
+          Builder(
+            builder: (context) {
+              final vocab = provider.currentQuestion!.card.vocabularyItem;
+              final vi = vocab.getTranslation(context.locale.languageCode);
+              final ipa = vocab.pronunciation;
+              final line = [
+                vocab.word,
+                if (ipa != null && ipa.isNotEmpty) ipa,
+                if (vi != null && vi.isNotEmpty) vi else vocab.definition,
+              ].join(' · ');
+              return Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    line,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
           const SizedBox(height: 12),
           SizedBox(

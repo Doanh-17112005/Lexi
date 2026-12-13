@@ -55,12 +55,13 @@ export const AppShell = ({
 
         <div className="nav-section">
           <div className="nav-title">{t.appShell.navigation}</div>
-          <nav className="nav-links">
+          <nav className="nav-links" aria-label="Sidebar navigation">
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.to === "/admin" || item.to === "/super"}
+                title={item.description}
                 className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
                 onClick={closeMobileMenu}
               >

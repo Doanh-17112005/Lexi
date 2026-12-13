@@ -1,0 +1,41 @@
+@startuml
+left to right direction
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam nodesep 15
+skinparam ranksep 40
+
+actor "Admin" as Admin
+
+rectangle "Nhóm 8: Quản trị Vận hành và Học liệu Admin (UC39–UC45)" {
+  usecase "UC39: Xem Dashboard KPI\nvà phân tích hiệu quả học liệu" as UC39
+  usecase "UC40: Quản lý người dùng\nvà thao tác hàng loạt" as UC40
+  usecase "UC41: Quản lý Khóa học, Bài học,\nTừ vựng, Ngữ pháp và IELTS" as UC41
+  usecase "UC42: Sinh học liệu AI Studio\nvà kiểm duyệt Content Bank QA" as UC42
+  usecase "UC43: Quản lý Thành tựu,\nCửa hàng và Banner quảng cáo" as UC43
+  usecase "UC44: Giám sát chất lượng AI,\nnhật ký RBAC và sức khỏe dịch vụ" as UC44
+  usecase "UC45: Vận hành AI Agents\n[Chưa hoàn thành - Content Agent khóa]" as UC45
+}
+
+actor "Cloud LLM Providers" as LLM <<External>>
+actor "Firebase Auth và FCM" as FCM <<External>>
+
+Admin -- UC39
+Admin -- UC40
+Admin -- UC41
+Admin -- UC42
+Admin -- UC43
+Admin -- UC44
+Admin -- UC45
+
+UC42 .> UC41 : <<extend>>
+
+UC42 -- LLM
+UC45 -- LLM
+UC45 -- FCM
+@enduml

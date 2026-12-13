@@ -1,0 +1,47 @@
+@startuml
+
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam classAttributeIconSize 0
+skinparam roundcorner 6
+
+top to bottom direction
+skinparam nodesep 18
+skinparam ranksep 26
+
+package "TẦNG TRÌNH BÀY VÀ GIAO DIỆN NGƯỜI DÙNG" {
+  rectangle "Flutter Web / Mobile (:5174)\n- 48+ màn hình học viên và Admin\n- Lexi Chat, Writing Diff, Weekly Recap\n- Hỗ trợ Song ngữ VI và EN (1.388 khóa)" as FlutterClient
+  rectangle "React Admin Console (:5173)\n- Quản trị Người dùng, Khóa học, Từ vựng\n- Kiểm duyệt Content Bank QA\n- Giám sát Hệ thống và Xếp hạng" as AdminClient
+}
+
+package "TẦNG ỨNG DỤNG VÀ DỊCH VỤ AI" {
+  rectangle "Backend Service - FastAPI (:8000)\n- Xác thực JWT và Phân quyền RBAC\n- Nghiệp vụ Khóa học, FSRS, 6 Game, IELTS\n- Sổ lỗi sai, Weekly Recap, Ví Gems, XP" as BackendSvc
+  rectangle "AI Service - FastAPI (:8001)\n- AI Safety (lọc đầu vào và đầu ra)\n- QuotaGuard và Dual LLM (Gemini / Groq)\n- Edge-TTS, Whisper STT, HuBERT IPA" as AISvc
+  rectangle "Celery Beat và Worker\n- Chụp mốc điểm 6 kỹ năng tuần\n- Tổng kết League và Nhắc nhở FCM" as CelerySvc
+}
+
+package "TẦNG LƯU TRỮ ĐA MÔ HÌNH VÀ DỊCH VỤ NGOÀI" {
+  together {
+    database "PostgreSQL 16 (79 bảng)\nNgười dùng, Khóa học, FSRS,\nContent Bank, Gamification" as PG
+    database "Redis\nBộ nhớ đệm API Cache\nvà Hàng đợi Celery" as Redis
+    database "KuzuDB\nĐồ thị tri thức (KG)\ncho AI Grounding" as Kuzu
+    database "MongoDB\nLịch sử chat Lexi AI\nvà Ngữ cảnh hội thoại" as Mongo
+  }
+  cloud "Dịch vụ Ngoài\n- Google OAuth và Firebase\n- Gemini API và Groq API\n- YouTube, News, Podcast, FreeDict" as Ext
+}
+
+FlutterClient --> BackendSvc : HTTPS REST API / JWT
+AdminClient --> BackendSvc : HTTPS REST API / JWT
+FlutterClient --> AISvc : Voice STT / TTS / Chat
+BackendSvc --> AISvc : X-Service-Token
+BackendSvc --> PG : SQLAlchemy Async
+BackendSvc --> Redis : Cache và Hàng đợi
+AISvc --> Mongo : Lịch sử Lexi Chat
+AISvc --> Kuzu : Truy vấn đồ thị
+AISvc --> Ext : Cloud LLM và Media
+CelerySvc --> Redis : Hàng đợi tác vụ
+CelerySvc --> PG : Cập nhật mốc tuần và League
+@enduml

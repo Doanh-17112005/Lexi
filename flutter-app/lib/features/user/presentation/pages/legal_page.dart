@@ -13,6 +13,7 @@ class LegalPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
     final title = type == LegalPageType.privacyPolicy
         ? 'legal.privacy_title'.tr()
         : 'legal.terms_title'.tr();
@@ -21,7 +22,12 @@ class LegalPage extends StatelessWidget {
         : _termsSections(context);
 
     return Scaffold(
-      appBar: AppBar(title: Text(title), leading: const AppBackButton()),
+      backgroundColor: u.isChristmasWinter ? Colors.transparent : null,
+      appBar: AppBar(
+        backgroundColor: u.isChristmasWinter ? u.surface : null,
+        title: Text(title),
+        leading: const AppBackButton(),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
         children: [

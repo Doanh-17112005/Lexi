@@ -2,11 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_tactile_theme.dart';
+import 'universe_theme.dart';
 
-/// Applies CJK font fallbacks to every style in a [TextTheme].
-/// Lexend has no Chinese/Japanese/Korean glyphs; these fallbacks prevent □ boxes.
+export 'universe_theme.dart';
+
+/// Applies CJK and phonetic IPA font fallbacks to every style in a [TextTheme].
+/// Lexend lacks CJK glyphs and some IPA symbols (e.g. U+02D0); these fallbacks prevent □ boxes.
 TextTheme _withCjkFallback(TextTheme base) {
-  const fallbacks = ['NotoSansCJK'];
+  const fallbacks = [
+    'NotoSansCJK',
+    'Noto Sans',
+    'Segoe UI',
+    'Roboto',
+    'Arial',
+    'sans-serif',
+  ];
   return TextTheme(
     displayLarge: base.displayLarge?.copyWith(fontFamilyFallback: fallbacks),
     displayMedium: base.displayMedium?.copyWith(fontFamilyFallback: fallbacks),
@@ -266,6 +276,14 @@ class AppColors {
     Color(0xFF5AB6FF),
     Color(0xFFFFD64F),
   ];
+
+  // ── Seasonal: Christmas Winter palette ────────────────────────────────────
+  static const Color winterMidnightBlue = Color(0xFF112D4E);
+  static const Color winterPineGreen = Color(0xFF176B5B);
+  static const Color winterChristmasRed = Color(0xFFC83F47);
+  static const Color winterWarmGold = Color(0xFFF2C66D);
+  static const Color winterSnowWhite = Color(0xFFF5F9FC);
+  static const Color winterCanvasDark = Color(0xFF091729);
 }
 
 class AppColorRoles {
@@ -291,15 +309,21 @@ class AppColorRoles {
 }
 
 class AppTheme {
-  static SystemUiOverlayStyle systemUiOverlayStyle(Brightness brightness) {
+  static SystemUiOverlayStyle systemUiOverlayStyle(
+    Brightness brightness, {
+    SeasonalThemeMode seasonal = SeasonalThemeMode.universe,
+  }) {
     final isDark = brightness == Brightness.dark;
+    final navColor = seasonal == SeasonalThemeMode.christmasWinter
+        ? (isDark
+            ? UniverseTokens.christmasDark.canvas
+            : UniverseTokens.christmasLight.canvas)
+        : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight);
     return SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
       statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-      systemNavigationBarColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
+      systemNavigationBarColor: navColor,
       systemNavigationBarIconBrightness: isDark
           ? Brightness.light
           : Brightness.dark,
@@ -307,9 +331,122 @@ class AppTheme {
     );
   }
 
+  static ThemeData lightThemeFor(SeasonalThemeMode seasonal) {
+    switch (seasonal) {
+      case SeasonalThemeMode.universe:
+        return lightTheme;
+      case SeasonalThemeMode.christmasWinter:
+        return christmasLightTheme;
+    }
+  }
+
+  static ThemeData darkThemeFor(SeasonalThemeMode seasonal) {
+    switch (seasonal) {
+      case SeasonalThemeMode.universe:
+        return darkTheme;
+      case SeasonalThemeMode.christmasWinter:
+        return christmasDarkTheme;
+    }
+  }
+
+  static ThemeData themeFor({
+    required Brightness brightness,
+    SeasonalThemeMode seasonal = SeasonalThemeMode.universe,
+  }) {
+    return brightness == Brightness.dark
+        ? darkThemeFor(seasonal)
+        : lightThemeFor(seasonal);
+  }
+
   static ThemeData get lightTheme {
     final base = _lightThemeBase;
-    return base.copyWith(extensions: [AppTactileTheme.from(base)]);
+    return base.copyWith(
+      extensions: [AppTactileTheme.from(base), UniverseTokens.light],
+    );
+  }
+
+  static ThemeData get christmasLightTheme {
+    const tokens = UniverseTokens.christmasLight;
+    final base = _christmasLightThemeBase(tokens);
+    return base.copyWith(
+      extensions: [AppTactileTheme.from(base), tokens],
+    );
+  }
+
+  static ThemeData _christmasLightThemeBase(UniverseTokens tokens) {
+    return ThemeData(
+      useMaterial3: true,
+      scaffoldBackgroundColor: Colors.transparent,
+      cardColor: tokens.frostedSurface,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: tokens.pineGreen,
+        primary: tokens.pineGreen,
+        onPrimary: tokens.onTeal,
+        secondary: tokens.christmasRed,
+        onSecondary: Colors.white,
+        tertiary: tokens.warmGold,
+        surface: tokens.surface,
+        onSurface: tokens.textPrimary,
+        surfaceContainer: tokens.canvas,
+        surfaceContainerHighest: tokens.surfaceAlt,
+      ),
+      textTheme: _withCjkFallback(
+        GoogleFonts.lexendTextTheme().apply(
+          bodyColor: tokens.textPrimary,
+          displayColor: tokens.textPrimary,
+        ),
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        centerTitle: true,
+        titleTextStyle: TextStyle(
+          color: tokens.textPrimary,
+          fontSize: 18,
+          fontWeight: FontWeight.bold,
+          fontFamily: 'Lexend',
+        ),
+        iconTheme: IconThemeData(color: tokens.textPrimary),
+      ),
+      cardTheme: CardThemeData(
+        color: tokens.frostedSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: tokens.frostBorder, width: 1.4),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: const Color(0xF5FFFFFF),
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: tokens.frostBorder, width: 1.4),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: const Color(0xF7F5F9FC),
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      bottomNavigationBarTheme: BottomNavigationBarThemeData(
+        backgroundColor: const Color(0xEAFFFFFF),
+        selectedItemColor: tokens.pineGreen,
+        unselectedItemColor: tokens.textMuted,
+        showSelectedLabels: true,
+        showUnselectedLabels: true,
+        type: BottomNavigationBarType.fixed,
+        elevation: 8,
+      ),
+    );
   }
 
   static ThemeData get _lightThemeBase {
@@ -360,7 +497,97 @@ class AppTheme {
 
   static ThemeData get darkTheme {
     final base = _darkThemeBase;
-    return base.copyWith(extensions: [AppTactileTheme.from(base)]);
+    return base.copyWith(
+      extensions: [AppTactileTheme.from(base), UniverseTokens.dark],
+    );
+  }
+
+  static ThemeData get christmasDarkTheme {
+    const tokens = UniverseTokens.christmasDark;
+    final base = _christmasDarkThemeBase(tokens);
+    return base.copyWith(
+      extensions: [AppTactileTheme.from(base), tokens],
+    );
+  }
+
+  static ThemeData _christmasDarkThemeBase(UniverseTokens tokens) {
+    return ThemeData(
+      useMaterial3: true,
+      scaffoldBackgroundColor: Colors.transparent,
+      cardColor: tokens.frostedSurface,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: tokens.teal,
+        primary: tokens.teal,
+        onPrimary: tokens.onTeal,
+        secondary: tokens.coral,
+        onSecondary: const Color(0xFF2E0B10),
+        tertiary: tokens.warmGold,
+        surface: tokens.surface,
+        onSurface: tokens.textPrimary,
+        surfaceContainer: tokens.canvas,
+        surfaceContainerHighest: tokens.surfaceAlt,
+        brightness: Brightness.dark,
+      ),
+      textTheme: _withCjkFallback(
+        GoogleFonts.lexendTextTheme().apply(
+          bodyColor: tokens.textPrimary,
+          displayColor: tokens.textPrimary,
+        ),
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        centerTitle: true,
+        titleTextStyle: TextStyle(
+          color: tokens.textPrimary,
+          fontSize: 18,
+          fontWeight: FontWeight.bold,
+          fontFamily: 'Lexend',
+        ),
+        iconTheme: IconThemeData(color: tokens.textPrimary),
+      ),
+      cardTheme: CardThemeData(
+        color: tokens.frostedSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: tokens.frostBorder, width: 1.4),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: const Color(0xF5112D4E),
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(
+            color: tokens.warmGold.withValues(alpha: 0.35),
+            width: 1.4,
+          ),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: const Color(0xF7112D4E),
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      bottomNavigationBarTheme: BottomNavigationBarThemeData(
+        backgroundColor: const Color(0xE0112D4E),
+        selectedItemColor: tokens.teal,
+        unselectedItemColor: tokens.textMuted,
+        showSelectedLabels: true,
+        showUnselectedLabels: true,
+        type: BottomNavigationBarType.fixed,
+        elevation: 8,
+      ),
+    );
   }
 
   static ThemeData get _darkThemeBase {

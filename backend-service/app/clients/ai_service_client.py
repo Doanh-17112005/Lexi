@@ -105,6 +105,56 @@ async def grade_ielts_submission(
         return None
 
 
+def _build_ai_v1_url(path: str) -> str:
+    """Resolve an AI Service v1 endpoint URL regardless of whether AI_SERVICE_URL ends with /api/v1."""
+    base = settings.AI_SERVICE_URL.rstrip("/")
+    clean_path = path if path.startswith("/") else f"/{path}"
+    if base.endswith("/api/v1"):
+        return f"{base}{clean_path}"
+    return f"{base}/api/v1{clean_path}"
+
+
+async def review_writing_diff(
+    *,
+    text: str,
+    prompt_en: str = "",
+    target_level: str = "B2",
+    writing_type: str = "paragraph",
+    user_id: str | None = None,
+    authorization_header: str | None = None,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any] | None:
+    """Call ai-service /api/v1/writing/diff-review with safe timeout and fallback semantics."""
+    url = _build_ai_v1_url("/writing/diff-review")
+    headers: dict[str, str] = {"Content-Type": "application/json"}
+    admin_key = os.getenv("AI_ADMIN_API_KEY", "").strip()
+    if admin_key:
+        headers["X-Admin-Api-Key"] = admin_key
+    if user_id:
+        headers["X-User-Id"] = str(user_id)
+    if authorization_header:
+        headers["Authorization"] = authorization_header
+
+    payload = {
+        "text": text,
+        "prompt_en": prompt_en,
+        "target_level": target_level if target_level in {"B2", "C1"} else "B2",
+        "writing_type": writing_type or "paragraph",
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout_seconds)) as client:
+            resp = await client.post(url, json=payload, headers=headers)
+        if resp.status_code == 200:
+            data = resp.json()
+            if isinstance(data, dict) and "upgraded_text" in data:
+                return data
+        logger.warning("Writing diff AI returned HTTP %s", resp.status_code)
+    except Exception as exc:
+        logger.warning("Writing diff AI request failed (%s)", type(exc).__name__)
+    return None
+
+
 class AIServiceClient:
     _shared_client: ClassVar[httpx.AsyncClient | None] = None
 

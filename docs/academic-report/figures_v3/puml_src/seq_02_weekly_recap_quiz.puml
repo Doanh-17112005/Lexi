@@ -1,0 +1,40 @@
+@startuml
+
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam classAttributeIconSize 0
+skinparam roundcorner 6
+
+autonumber
+skinparam sequenceMessageAlign center
+
+actor "Học viên" as L
+participant "Flutter Web\n(:5174)" as FE
+participant "Backend FastAPI\n(:8000)" as BE
+participant "Content Bank / AI\n(:8001)" as CB
+database "PostgreSQL" as DB
+
+L -> FE : Mở "Báo cáo tuần của bạn" từ Trang chủ / Tiến độ
+FE -> BE : GET /api/v1/progress/weekly-recap (JWT)
+BE -> DB : Truy vấn user_skill_scores (đối chiếu với score_7d_ago)
+BE -> DB : Tổng hợp Top 3 lỗi 7 ngày từ mistake_notebook_entries
+BE -> DB : Đọc daily_activities, streaks, user_vocabulary trong tuần
+alt Tài khoản mới chưa đủ 3 lỗi trong tuần
+  BE -> BE : Bổ sung lỗi tồn đọng hoặc trả trạng thái khởi đầu thân thiện
+end
+BE --> FE : JSON WeeklyRecap (Radar delta, Top 3 lỗi, XP tuần)
+FE --> L : Hiển thị Thẻ 1 (Radar 6 kỹ năng) và Thẻ 2 (Top 3 lỗi)
+L -> FE : Nhấn CTA "Diệt gọn 3 lỗi này (Mini-Quiz 5 câu)"
+FE -> BE : POST /api/v1/progress/weekly-recap/quick-quiz
+BE -> CB : Lấy 5 câu PUBLISHED từ Content Bank (hoặc sinh qua AI)
+CB --> BE : Danh sách đúng 5 câu hỏi kèm giải thích tiếng Việt
+BE --> FE : Phiên Mini-Quiz 5 câu
+L -> FE : Trả lời đủ 5 câu và bấm Nộp bài
+FE -> BE : POST /api/v1/progress/weekly-recap/quick-quiz/submit
+BE -> DB : Cộng XP chống trùng (xp_transactions) và hạ ưu tiên lỗi đã sửa
+DB --> BE : Lưu thành công
+BE --> FE : Hiện đáp án đúng, giải thích tiếng Việt và XP nhận được
+@enduml

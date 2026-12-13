@@ -2,7 +2,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/theme/universe_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import '../providers/auth_provider.dart';
 import 'login_page.dart';
 
@@ -45,12 +46,11 @@ class _EmailVerificationPendingPageState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.accentMintDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.scaffoldBackground,
       appBar: AppBar(
         title: Text('auth.emailVerificationTitle'.tr()),
         centerTitle: true,
@@ -67,18 +67,26 @@ class _EmailVerificationPendingPageState
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Center(
+                    child: OtterMascotWidget(
+                      expression: OtterExpression.happy,
+                      santaCostume: isWinter,
+                      size: 72,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   Icon(
                     Icons.mark_email_unread_outlined,
-                    size: 72,
-                    color: isDark ? AppColors.accentMint : AppColors.primary,
+                    size: 56,
+                    color: u.teal,
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
                   Text(
                     'auth.emailVerificationTitle'.tr(),
                     textAlign: TextAlign.center,
                     style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : AppColors.surfaceDarkInput,
+                      color: u.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -88,7 +96,7 @@ class _EmailVerificationPendingPageState
                     ),
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      color: isDark ? Colors.white70 : AppColors.textSlateLight,
+                      color: u.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 32),
@@ -99,15 +107,15 @@ class _EmailVerificationPendingPageState
                         _message!,
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: _isError ? Colors.red : Colors.green,
+                          color: _isError ? u.christmasRed : u.tealText,
                         ),
                       ),
                     ),
                   ElevatedButton(
                     onPressed: _resendLoading ? null : _resend,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.accentMint,
-                      foregroundColor: const Color(0xFF0B132B),
+                      backgroundColor: isWinter ? u.christmasRed : u.teal,
+                      foregroundColor: isWinter ? Colors.white : u.onTeal,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(28),
                       ),
@@ -136,9 +144,7 @@ class _EmailVerificationPendingPageState
                     child: Text(
                       'auth.emailVerificationBackToLogin'.tr(),
                       style: TextStyle(
-                        color: isDark
-                            ? AppColors.accentMint
-                            : AppColors.primary,
+                        color: u.tealText,
                       ),
                     ),
                   ),

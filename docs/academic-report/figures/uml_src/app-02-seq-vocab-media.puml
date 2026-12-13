@@ -1,0 +1,36 @@
+@startuml
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+
+actor "Learner" as User
+participant "Flutter Web\n(:5174)" as App
+participant "Backend FastAPI\n(:8000)" as BE
+participant "AI Service\n(:8001)" as AI
+participant "PostgreSQL\n/ Redis" as DB
+participant "Media APIs / Dict\n/ Cloud LLM" as Ext
+
+== 1. Tra cứu Từ vựng, Lưu Bộ thẻ và Phát âm (UC14–UC17) ==
+User -> App : Mở Thư viện từ vựng / Từ vựng hôm nay
+App -> BE : GET /api/v1/vocabulary/items hoặc /word-of-day
+BE -> DB : Đọc Redis cache hoặc bảng vocabulary_items
+BE --> App : Danh sách từ phân cấp CEFR A1–C2
+User -> App : Bấm Lưu nhanh từ / Luyện phát âm từ vựng
+App -> BE : POST /vocabulary/collection/quick-save
+BE -> DB : Lưu UserVocabulary và vô hiệu hóa cache
+App -> BE : POST /vocabulary/pronunciation/evaluate
+BE -> AI : Chuyển tiếp tới /stt/assess-pronunciation
+AI --> BE : Điểm phát âm từng âm vị và nhận xét tiếng Việt
+
+== 2. Học qua YouTube, Tin tức, Podcast và Sách (UC26–UC29) ==
+User -> App : Chọn YouTube có phụ đề / Tin tức / Podcast / Sách
+App -> BE : GET /youtube/captions hoặc /news/full-content hoặc /books/proxy/text
+BE -> Ext : Tải phụ đề, bài báo hoặc văn bản (kèm fallback nếu quá tải)
+User -> App : Chạm vào phụ đề để dịch ngữ cảnh hoặc làm Quiz đọc hiểu
+App -> BE : POST /youtube/translate hoặc /news/{id}/quiz hoặc /books/{id}/quiz
+BE -> AI : Dịch ngữ cảnh / Chấm bài đọc hiểu qua Cloud LLM
+AI --> App : Bản dịch ngữ cảnh và giải thích chi tiết tiếng Việt
+@enduml

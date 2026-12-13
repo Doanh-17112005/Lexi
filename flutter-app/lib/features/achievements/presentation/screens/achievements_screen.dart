@@ -5,6 +5,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:lexilingo_app/core/widgets/illustrated/lexi_illustrated_widgets.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/core/widgets/widgets.dart';
 import 'package:lexilingo_app/features/achievements/presentation/providers/achievement_provider.dart';
 import 'package:lexilingo_app/features/achievements/presentation/widgets/achievement_widgets.dart';
@@ -44,9 +46,12 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final u = context.universe;
 
     return Scaffold(
+      backgroundColor: u.isChristmasWinter ? Colors.transparent : null,
       appBar: AppBar(
+        backgroundColor: u.isChristmasWinter ? u.headerGlassSurface : null,
         title: Text('achievements.title'.tr()),
         actions: [
           IconButton(
@@ -86,26 +91,64 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
 
           return RefreshIndicator(
             onRefresh: _loadData,
-            child: CustomScrollView(
-              slivers: [
-                // Progress header
-                SliverToBoxAdapter(
-                  child: _buildProgressHeader(provider, theme),
-                ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final maxW = constraints.maxWidth;
+                final gridCols = maxW >= 1024 ? 5 : (maxW >= 680 ? 4 : 3);
+                final horizontalPad = maxW > 1080 ? (maxW - 1040) / 2 : 12.0;
 
-                // Category sections (skip 'xp' — covered by Level Milestones)
-                for (final entry in categories.entries)
-                  if (entry.key.toLowerCase() != 'xp')
-                    ..._buildCategorySection(
-                      context,
-                      provider,
-                      entry.key,
-                      entry.value,
+                return CustomScrollView(
+                  slivers: [
+                    // Progress header
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: maxW > 1080 ? (maxW - 1040) / 2 : 0,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          children: [
+                            _buildProgressHeader(
+                              context,
+                              provider,
+                              theme,
+                              categories.length,
+                            ),
+                            if (u.isChristmasWinter)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                                child: FestiveAchievementBadge(
+                                  title: Localizations.localeOf(context).languageCode == 'vi'
+                                      ? 'Cột mốc Giáng Sinh cùng Lexi'
+                                      : 'Winter Milestone Showcase',
+                                  subtitle: Localizations.localeOf(context).languageCode == 'vi'
+                                      ? 'Đã mở khóa ${provider.unlockedCount}/${provider.totalCount} huy hiệu'
+                                      : '${provider.unlockedCount} of ${provider.totalCount} badges unlocked',
+                                  tierLabel: '${provider.completionPercentage.toStringAsFixed(0)}%',
+                                  isUnlocked: provider.unlockedCount > 0,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
 
-                // Bottom padding
-                const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
-              ],
+                    // Category sections (skip 'xp' — covered by Level Milestones)
+                    for (final entry in categories.entries)
+                      if (entry.key.toLowerCase() != 'xp')
+                        ..._buildCategorySection(
+                          context,
+                          provider,
+                          entry.key,
+                          entry.value,
+                          crossAxisCount: gridCols,
+                          horizontalPadding: horizontalPad,
+                        ),
+
+                    // Bottom padding
+                    const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
+                  ],
+                );
+              },
             ),
           );
         },
@@ -113,75 +156,123 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     );
   }
 
-  Widget _buildProgressHeader(AchievementProvider provider, ThemeData theme) {
+  Widget _buildProgressHeader(
+    BuildContext context,
+    AchievementProvider provider,
+    ThemeData theme,
+    int categoryCount,
+  ) {
     final percentage = provider.completionPercentage;
     final unlocked = provider.unlockedCount;
     final total = provider.totalCount;
+    final remaining = (total - unlocked).clamp(0, total);
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final u = context.universe;
 
-    return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            theme.primaryColor,
-            theme.primaryColor.withValues(alpha: 0.7),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: theme.primaryColor.withValues(alpha: 0.3),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+    final banner = LexiIllustratedBanner(
+      scene: LexiIllustrationSceneType.rewardsMomentum,
+      badgeLabel: 'achievements.yourProgress'.tr(),
+      badgeIcon: Icons.emoji_events_rounded,
+      title: 'achievements.unlockedCount'.tr(
+        namedArgs: {'unlocked': '$unlocked', 'total': '$total'},
       ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'achievements.yourProgress'.tr(),
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      color: AppColors.surfaceLight,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'achievements.unlockedCount'.tr(
-                      namedArgs: {'unlocked': '$unlocked', 'total': '$total'},
-                    ),
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: Colors.white70,
-                    ),
-                  ),
-                ],
-              ),
-              AnimatedProgressRing(
-                progress: percentage / 100,
-                size: 70,
-                strokeWidth: 8,
-                backgroundColor: Colors.white24,
-                progressColor: Colors.white,
-                child: Text(
-                  '${percentage.toStringAsFixed(0)}%',
-                  style: TextStyle(
-                    color: AppColors.surfaceLight,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
+      description: isVi
+          ? 'Hoàn thành bài học, duy trì chuỗi ngày và chinh phục thử thách để mở khóa huy hiệu mới.'
+          : 'Complete lessons, protect your streak, and clear challenges to unlock new milestone badges.',
+      showDefaultCues: false,
+      cues: [
+        LexiIllustrationCue(
+          label: '$unlocked/$total',
+          icon: Icons.military_tech_rounded,
+          tone: LexiCueTone.amber,
+          alignment: Alignment.topLeft,
+        ),
+        LexiIllustrationCue(
+          label: '${percentage.toStringAsFixed(0)}%',
+          icon: Icons.auto_awesome_rounded,
+          tone: LexiCueTone.teal,
+          alignment: Alignment.bottomRight,
+        ),
+      ],
+      metrics: [
+        _AchievementHeaderPill(
+          icon: Icons.category_rounded,
+          label: isVi ? '$categoryCount nhóm' : '$categoryCount categories',
+          color: u.violetText,
+          backgroundColor: u.violetContainer,
+        ),
+        _AchievementHeaderPill(
+          icon: Icons.lock_open_rounded,
+          label: isVi ? 'Còn $remaining huy hiệu' : '$remaining to unlock',
+          color: u.tealText,
+          backgroundColor: u.tealContainer,
+        ),
+      ],
+      trailing: u.isChristmasWinter
+          ? WinterProgressRing(
+              progress: (percentage / 100).clamp(0.0, 1.0),
+              size: 56,
+              strokeWidth: 6,
+              trackColor: u.warmGoldContainer,
+              progressColor: u.warmGold,
+              centerChild: Text(
+                '${percentage.toStringAsFixed(0)}%',
+                style: TextStyle(
+                  color: u.textPrimary,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
                 ),
               ),
-            ],
+            )
+          : AnimatedProgressRing(
+              progress: (percentage / 100).clamp(0.0, 1.0),
+              size: 56,
+              strokeWidth: 6,
+              backgroundColor: u.amberContainer,
+              progressColor: u.amber,
+              child: Text(
+                '${percentage.toStringAsFixed(0)}%',
+                style: TextStyle(
+                  color: u.textPrimary,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+    );
+
+    if (!u.isChristmasWinter) {
+      return Padding(padding: const EdgeInsets.all(16), child: banner);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          WinterHeroCard(
+            badgeLabel: isVi ? 'Thành tựu mùa đông' : 'Winter Milestones',
+            title: isVi
+                ? 'Săn huy hiệu Giáng Sinh cùng Lexi'
+                : 'Unlock Festive Achievements',
+            subtitle: isVi
+                ? 'Duy trì chuỗi học mỗi ngày để thắp sáng bộ sưu tập huy hiệu mùa đông.'
+                : 'Keep your study streak shining to unlock seasonal badges.',
+            leading: const OtterMascotWidget(
+              expression: OtterExpression.celebrating,
+              santaCostume: true,
+              size: 50,
+            ),
+            trailing: Image.asset(
+              ChristmasWonderlandArtwork.christmasTreeAsset,
+              height: 58,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            ),
+            padding: const EdgeInsets.all(16),
           ),
+          const SizedBox(height: 12),
+          banner,
         ],
       ),
     );
@@ -191,27 +282,38 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     BuildContext context,
     AchievementProvider provider,
     String category,
-    List<AchievementEntity> achievements,
-  ) {
+    List<AchievementEntity> achievements, {
+    int crossAxisCount = 3,
+    double horizontalPadding = 12,
+  }) {
     final theme = Theme.of(context);
     final categoryName = _getCategoryDisplayName(category);
     final categoryIcon = _getCategoryIcon(category);
 
     return [
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        padding: EdgeInsets.fromLTRB(
+          horizontalPadding + 4,
+          16,
+          horizontalPadding + 4,
+          8,
+        ),
         sliver: SliverToBoxAdapter(
           child: Row(
             children: [
               Icon(categoryIcon, size: 24),
               const SizedBox(width: 8),
-              Text(
-                categoryName,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
+              Expanded(
+                child: Text(
+                  categoryName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Text(
                 '${achievements.where((a) => provider.isUnlocked(a.id)).length}/${achievements.length}',
                 style: theme.textTheme.bodyMedium?.copyWith(color: Colors.grey),
@@ -221,10 +323,10 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         ),
       ),
       SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
         sliver: SliverGrid(
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
             childAspectRatio: 0.75,
             crossAxisSpacing: 8,
             mainAxisSpacing: 8,
@@ -466,6 +568,50 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
           Text(
             text,
             style: TextStyle(fontWeight: FontWeight.bold, color: color),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AchievementHeaderPill extends StatelessWidget {
+  const _AchievementHeaderPill({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.backgroundColor,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final Color backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
         ],
       ),

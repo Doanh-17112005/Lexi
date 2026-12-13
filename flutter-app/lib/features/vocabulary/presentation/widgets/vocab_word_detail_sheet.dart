@@ -83,6 +83,8 @@ class _VocabWordDetailSheetState extends State<_VocabWordDetailSheet>
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cs = Theme.of(context).colorScheme;
+    final vocabProvider = _maybeVocabProvider(context, listen: true);
+    final resolvedWord = _resolvedWord(vocabProvider);
 
     return DraggableScrollableSheet(
       initialChildSize: 0.75,
@@ -118,14 +120,19 @@ class _VocabWordDetailSheetState extends State<_VocabWordDetailSheet>
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'vocabulary.flashcard'.tr(),
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                        color: cs.onSurface,
+                    Expanded(
+                      child: Text(
+                        'vocabulary.flashcard'.tr(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 18,
+                          color: cs.onSurface,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Row(
                       children: [
                         _FlipHintChip(showBack: _showBack),
@@ -168,12 +175,12 @@ class _VocabWordDetailSheetState extends State<_VocabWordDetailSheet>
                                       transform: Matrix4.identity()
                                         ..rotateY(pi),
                                       child: _CardBack(
-                                        word: widget.word,
+                                        word: resolvedWord,
                                         isDark: isDark,
                                       ),
                                     )
                                   : _CardFront(
-                                      word: widget.word,
+                                      word: resolvedWord,
                                       isDark: isDark,
                                     ),
                             );
@@ -194,24 +201,19 @@ class _VocabWordDetailSheetState extends State<_VocabWordDetailSheet>
                               color: AppColors.primary,
                             ),
                           ),
-                          if (widget.word.audioUrl != null &&
-                              widget.word.audioUrl!.isNotEmpty) ...[
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: SpeakButton(
-                                text: widget.word.word,
-                                size: 48,
-                              ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: SpeakButton(
+                              text: resolvedWord.word,
+                              size: 48,
                             ),
-                          ],
+                          ),
                         ],
                       ),
 
                       const SizedBox(height: 12),
                       Builder(
                         builder: (context) {
-                          final vocabProvider = _maybeVocabProvider(context, listen: true);
-                          final resolvedWord = _resolvedWord(vocabProvider);
                           final userVocabId = resolvedWord.userVocabularyId;
 
                           if (userVocabId != null && userVocabId.isNotEmpty) {
@@ -425,27 +427,37 @@ class _CardFront extends StatelessWidget {
 
           const SizedBox(height: 12),
 
-          // IPA pronunciation
-          if (word.pronunciation != null && word.pronunciation!.isNotEmpty)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
+          // IPA pronunciation + quick speak button
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (word.pronunciation != null && word.pronunciation!.isNotEmpty) ...[
                 Icon(
                   Icons.record_voice_over_outlined,
                   size: 16,
                   color: cs.onSurfaceVariant,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  word.pronunciation!,
-                  style: TextStyle(
-                    fontSize: 18,
-                    color: cs.onSurfaceVariant,
-                    fontStyle: FontStyle.italic,
+                Flexible(
+                  child: Text(
+                    word.pronunciation!,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 18,
+                      color: cs.onSurfaceVariant,
+                      fontStyle: FontStyle.italic,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
               ],
-            ),
+              SpeakIconButton(
+                text: word.word,
+                size: 22,
+                color: AppColors.primary,
+              ),
+            ],
+          ),
 
           const SizedBox(height: 32),
 
@@ -621,6 +633,93 @@ class _CardBack extends StatelessWidget {
               ),
             ),
           ],
+
+          if (word.vietnameseTranslation != null &&
+              word.vietnameseTranslation!.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _SectionLabel(label: 'vocabulary.translationLabel'.tr()),
+            const SizedBox(height: 6),
+            Text(
+              word.vietnameseTranslation!,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurface,
+              ),
+            ),
+          ],
+
+          if (word.senses != null && word.senses!.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _SectionLabel(label: 'vocabulary.sensesLabel'.tr()),
+            const SizedBox(height: 6),
+            ...word.senses!.map(
+              (s) => Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  '• [${s['pos'] ?? ''}] ${s['en'] ?? ''} — ${s['vi'] ?? ''}',
+                  style: TextStyle(fontSize: 13.5, color: cs.onSurfaceVariant),
+                ),
+              ),
+            ),
+          ],
+
+          if (word.collocations != null && word.collocations!.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _SectionLabel(label: 'vocabulary.collocationsLabel'.tr()),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: word.collocations!
+                  .map(
+                    (c) => Chip(
+                      label: Text(c, style: const TextStyle(fontSize: 12)),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+
+          if ((word.synonyms != null && word.synonyms!.isNotEmpty) ||
+              (word.antonyms != null && word.antonyms!.isNotEmpty)) ...[
+            const SizedBox(height: 14),
+            if (word.synonyms != null && word.synonyms!.isNotEmpty)
+              Text(
+                '${'vocabulary.synonymsLabel'.tr()}: ${word.synonyms!.join(', ')}',
+                style: TextStyle(fontSize: 13.5, color: cs.onSurfaceVariant),
+              ),
+            if (word.antonyms != null && word.antonyms!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '${'vocabulary.antonymsLabel'.tr()}: ${word.antonyms!.join(', ')}',
+                  style: TextStyle(fontSize: 13.5, color: cs.onSurfaceVariant),
+                ),
+              ),
+          ],
+
+          if (word.commonMistakes != null &&
+              word.commonMistakes!.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              '${'vocabulary.commonMistakesLabel'.tr()}: ${word.commonMistakes!.join(' ')}',
+              style: const TextStyle(fontSize: 13.5, color: AppColors.deepOrange),
+            ),
+          ],
+
+          if (word.memoryTip != null && word.memoryTip!.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              '${'vocabulary.memoryTipLabel'.tr()}: ${word.memoryTip!}',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontStyle: FontStyle.italic,
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -686,7 +785,7 @@ class _ActionButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(14),
@@ -697,12 +796,16 @@ class _ActionButton extends StatelessWidget {
           children: [
             Icon(icon, color: color, size: 20),
             const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
               ),
             ),
           ],

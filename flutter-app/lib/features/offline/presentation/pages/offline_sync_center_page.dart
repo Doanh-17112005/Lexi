@@ -5,6 +5,7 @@ import 'package:lexilingo_app/core/services/background_sync_queue_service.dart';
 import 'package:lexilingo_app/core/services/local_cache_service.dart';
 import 'package:lexilingo_app/core/services/user_scope_service.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 
 class OfflineSyncCenterPage extends StatefulWidget {
   const OfflineSyncCenterPage({super.key});
@@ -127,12 +128,15 @@ class _OfflineSyncCenterPageState extends State<OfflineSyncCenterPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
+      backgroundColor: isWinter
+          ? Colors.transparent
+          : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight),
       appBar: AppBar(
+        backgroundColor: isWinter ? u.surface : null,
         title: Text('offlineSync.title'.tr()),
         actions: [
           IconButton(
@@ -153,6 +157,25 @@ class _OfflineSyncCenterPageState extends State<OfflineSyncCenterPage> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                   children: [
+                    if (isWinter) ...[
+                      ChristmasFeatureCard(
+                        icon: Icons.cloud_done_rounded,
+                        badgeLabel: 'Winter Offline Sync',
+                        title: 'Study Anywhere with Lexi',
+                        subtitle:
+                            'Manage cached lessons and queued offline progress.',
+                        accentColor: u.isChristmasWinter ? u.teal : u.pineGreen,
+                        containerColor: u.isChristmasWinter
+                            ? u.tealContainer
+                            : u.pineGreenContainer,
+                        trailing: const OtterMascotWidget(
+                          expression: OtterExpression.happy,
+                          santaCostume: true,
+                          size: 42,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     _ConnectionCard(snapshot: _snapshot!),
                     const SizedBox(height: 14),
                     _CacheCard(

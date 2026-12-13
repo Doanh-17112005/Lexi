@@ -6,7 +6,7 @@ Extended with Phase 1-4 models + RBAC
 """
 
 # User models (Phase 1)
-from app.models.user import User, UserDevice, RefreshToken
+from app.models.user import User, UserDevice, RefreshToken, UserIdentity
 
 # Course models (Phase 2)
 from app.models.course import Course, Unit, Lesson, MediaResource
@@ -131,6 +131,13 @@ from app.models.product_event import ProductEvent
 # Entitlement models (server-verified premium state)
 from app.models.entitlement import UserEntitlement
 
+# Unified Content Bank models (A1-C2 adaptive delivery + QA audit trail)
+from app.models.content_bank import (
+    ContentBankItem,
+    UserContentEncounter,
+    ContentBankAuditLog,
+)
+
 __all__ = [
     "PartnerApiKey",
     "ProductEvent",
@@ -138,6 +145,7 @@ __all__ = [
     "User",
     "UserDevice",
     "RefreshToken",
+    "UserIdentity",
     "UserRewardGrant",
     # Course (Phase 2)
     "Course",

@@ -28,7 +28,7 @@ class TestGrammarDifficultyTiersRoutes:
         tier: str,
         expected_timer: int,
     ):
-        res = await async_client.get(
+        res = await async_client.post(
             f"/api/v1/games/grammar-quiz?level=B1&difficulty={tier}&count=3",
             headers=auth_headers,
         )

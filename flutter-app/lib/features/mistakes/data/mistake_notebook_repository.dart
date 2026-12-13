@@ -63,6 +63,28 @@ class MistakeNotebookRepository {
     await _syncOrQueue({'type': 'upsert', 'entry': nextEntry.toJson()});
   }
 
+  /// Stores an entry already persisted by another API endpoint into local cache
+  /// without scheduling a duplicate or deferred `/mistakes` sync operation.
+  Future<void> cacheLocalEntry(MistakeNotebookEntry entry) async {
+    final entries = (await _getLocalEntries()).toList();
+    final index = entries.indexWhere((item) => item.id == entry.id);
+
+    final nextEntry = index == -1
+        ? entry
+        : entry.copyWith(
+            reviewCount: entries[index].reviewCount,
+            clearReviewedAt: entry.reviewedAt == null,
+          );
+
+    if (index == -1) {
+      entries.add(nextEntry);
+    } else {
+      entries[index] = nextEntry;
+    }
+
+    await _saveEntries(sortMistakes(entries));
+  }
+
   Future<void> markReviewed(String id) async {
     final entries = (await _getLocalEntries()).toList();
     final index = entries.indexWhere((entry) => entry.id == id);

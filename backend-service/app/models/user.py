@@ -5,7 +5,7 @@ Extended for Phase 1: Authentication & Secure User Foundation
 
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import String, Boolean, Integer, Float, ForeignKey, Index
+from sqlalchemy import String, Boolean, Integer, Float, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -211,3 +211,43 @@ class RefreshToken(Base):
     
     def __repr__(self) -> str:
         return f"<RefreshToken {self.token[:16]}...>"
+
+
+class UserIdentity(Base):
+    """Verified external OAuth / Firebase UID bindings per user.
+
+    Prevents silent email-only account merging: incoming OAuth logins resolve
+    by `(provider, provider_uid)` first and never auto-merge into an existing
+    local password account purely by matching email.
+    """
+
+    __tablename__ = "user_identities"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        GUID(),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider_uid: Mapped[str] = mapped_column(String(191), nullable=False)
+    email_at_link: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TZDateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(
+        TZDateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_uid", name="uq_user_identities_provider_uid"),
+        UniqueConstraint("user_id", "provider", name="uq_user_identities_user_provider"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<UserIdentity {self.provider}:{self.provider_uid[:12]}>"

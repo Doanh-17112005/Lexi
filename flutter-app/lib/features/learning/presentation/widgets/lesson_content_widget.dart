@@ -1,8 +1,11 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import '../../domain/entities/lesson_entity.dart';
+import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
+import 'package:lexilingo_app/features/games/presentation/widgets/game_answer_explanation.dart';
 import 'package:lexilingo_app/features/voice/presentation/widgets/speak_button.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/utils/vietnamese_explanation_helper.dart';
 import 'package:lexilingo_app/core/widgets/quick_save_selection_area.dart';
 
 /// Lesson Content Widget for Fill in Blank and Translation exercises
@@ -11,6 +14,10 @@ class LessonContentWidget extends StatefulWidget {
   final Function(String) onSubmit;
   final bool isAnswered;
   final bool? isCorrect;
+  final String? userAnswer;
+  final GameExplanation? explanationDetail;
+  final bool isFlaggedForReview;
+  final VoidCallback? onToggleReviewFlag;
 
   const LessonContentWidget({
     super.key,
@@ -18,6 +25,10 @@ class LessonContentWidget extends StatefulWidget {
     required this.onSubmit,
     this.isAnswered = false,
     this.isCorrect,
+    this.userAnswer,
+    this.explanationDetail,
+    this.isFlaggedForReview = false,
+    this.onToggleReviewFlag,
   });
 
   @override
@@ -236,92 +247,52 @@ class _LessonContentWidgetState extends State<LessonContentWidget> {
           // Result and Explanation
           if (widget.isAnswered) ...[
             const SizedBox(height: 24),
-            Card(
-              color: widget.isCorrect!
-                  ? Colors.green.withValues(alpha: 0.1)
-                  : AppColors.orange.withValues(alpha: 0.1),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: widget.isCorrect!
-                      ? AppColors.greenSuccessBright
-                      : AppColors.orange,
-                  width: 1,
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          widget.isCorrect!
-                              ? Icons.check_circle
-                              : Icons.info_outline,
-                          color: widget.isCorrect!
-                              ? AppColors.greenSuccessBright
-                              : AppColors.orange,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          widget.isCorrect!
-                              ? 'learning.correct'.tr()
-                              : 'learning.notQuite'.tr(),
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: widget.isCorrect!
-                                ? AppColors.greenSuccessBright
-                                : AppColors.orange,
-                          ),
-                        ),
-                      ],
-                    ),
+            Builder(
+              builder: (context) {
+                final isCorrect = widget.isCorrect ?? false;
+                final completeSentence =
+                    VietnameseExplanationHelper.buildCompleteSentence(
+                  widget.exercise.question,
+                  widget.exercise.correctAnswer,
+                );
+                final explanationText =
+                    VietnameseExplanationHelper.formatVietnameseExplanation(
+                  correctAnswer: widget.exercise.correctAnswer,
+                  rawExplanation: widget.exercise.explanation,
+                  completeSentence: completeSentence,
+                );
 
-                    if (!widget.isCorrect!) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        'learning.correctAnswer'.tr(),
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.grey[700],
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      QuickSaveSelectionArea(
-                        sourceType: 'course_lesson',
-                        sourceReference: widget.exercise.id,
-                        contextSentence: widget.exercise.correctAnswer,
-                        child: Text(
-                          widget.exercise.correctAnswer,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
+                final structuredExplanation =
+                    widget.explanationDetail ??
+                    buildStructuredExerciseExplanation(
+                      question: widget.exercise.question,
+                      correctAnswer: widget.exercise.correctAnswer,
+                      userAnswer: widget.userAnswer ?? _controller.text.trim(),
+                      isCorrect: isCorrect,
+                      rawExplanation: widget.exercise.explanation ?? '',
+                      options: widget.exercise.options ?? const <String>[],
+                      cefrLevel:
+                          widget.exercise.metadata?['cefr_level']?.toString() ??
+                          'B1',
+                    );
 
-                    if (widget.exercise.explanation != null) ...[
-                      const SizedBox(height: 12),
-                      const Divider(),
-                      const SizedBox(height: 8),
-                      QuickSaveSelectionArea(
-                        sourceType: 'course_lesson',
-                        sourceReference: widget.exercise.id,
-                        contextSentence: widget.exercise.explanation!,
-                        child: Text(
-                          widget.exercise.explanation!,
-                          style: const TextStyle(fontSize: 14, height: 1.5),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+                return QuickSaveSelectionArea(
+                  sourceType: 'course_lesson',
+                  sourceReference: widget.exercise.id,
+                  contextSentence: explanationText,
+                  child: GameAnswerExplanationCard(
+                    isCorrect: isCorrect,
+                    selectedAnswer: widget.userAnswer ?? _controller.text.trim(),
+                    correctAnswer: widget.exercise.correctAnswer,
+                    explanation: structuredExplanation,
+                    fallbackRule: explanationText,
+                    fallbackExample: completeSentence ?? '',
+                    questionPrompt: widget.exercise.question,
+                    isFlaggedForReview: widget.isFlaggedForReview,
+                    onToggleReviewFlag: widget.onToggleReviewFlag,
+                  ),
+                );
+              },
             ),
           ],
         ],
@@ -332,11 +303,11 @@ class _LessonContentWidgetState extends State<LessonContentWidget> {
   String _getExerciseTypeLabel() {
     switch (widget.exercise.type) {
       case ExerciseType.fillInBlank:
-        return 'FILL IN THE BLANK';
+        return 'ĐIỀN VÀO CHỖ TRỐNG';
       case ExerciseType.translate:
-        return 'TRANSLATION';
+        return 'DỊCH CÂU';
       default:
-        return 'EXERCISE';
+        return 'BÀI TẬP';
     }
   }
 }

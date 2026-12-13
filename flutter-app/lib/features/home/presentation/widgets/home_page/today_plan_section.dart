@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/services/analytics_service.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
 import 'package:lexilingo_app/core/theme/app_tactile_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/home/presentation/providers/home_provider.dart';
 import 'package:lexilingo_app/features/home/presentation/widgets/home_page/today_plan_data.dart';
 import 'package:lexilingo_app/features/home/presentation/widgets/home_page/today_plan_models.dart';
@@ -43,7 +44,9 @@ class _TodayPlanSectionState extends State<TodayPlanSection> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final colorScheme = theme.colorScheme;
-    final accent = AppColorRoles.primary(isDark);
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
+    final accent = isWinter ? u.teal : AppColorRoles.primary(isDark);
     final tactile =
         theme.extension<AppTactileTheme>() ?? AppTactileTheme.from(theme);
 
@@ -75,9 +78,11 @@ class _TodayPlanSectionState extends State<TodayPlanSection> {
                 padding: const EdgeInsets.all(16),
                 decoration: tactile.decoration(
                   variant: TactileSurfaceVariant.interactive,
-                  fill: isDark
-                      ? colorScheme.surfaceContainerHighest
-                      : Colors.white,
+                  fill: isWinter
+                      ? u.surface
+                      : (isDark
+                            ? colorScheme.surfaceContainerHighest
+                            : Colors.white),
                   accent: accent,
                   borderRadius: BorderRadius.circular(20),
                   diagnosticId: 'home-today-plan',
@@ -87,19 +92,26 @@ class _TodayPlanSectionState extends State<TodayPlanSection> {
                   children: [
                     Row(
                       children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: accent.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(14),
+                        if (isWinter)
+                          const OtterMascotWidget(
+                            expression: OtterExpression.encouraging,
+                            santaCostume: true,
+                            size: 42,
+                          )
+                        else
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Icon(
+                              Icons.route_rounded,
+                              color: accent,
+                              size: 24,
+                            ),
                           ),
-                          child: Icon(
-                            Icons.route_rounded,
-                            color: accent,
-                            size: 24,
-                          ),
-                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(

@@ -127,8 +127,9 @@ class _CurriculumScreenState extends State<CurriculumScreen> {
             ),
             actions: [
               IconButton(
-                icon: const Icon(Icons.notifications_outlined, color: AppColors.onSurface),
-                onPressed: () {},
+                tooltip: 'Refresh',
+                icon: const Icon(Icons.refresh_rounded, color: AppColors.onSurface),
+                onPressed: () => _load(_searchCtrl.text.trim()),
               ),
             ],
           ),

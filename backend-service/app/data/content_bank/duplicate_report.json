@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0.0",
+  "run_id": "4a801a403e9a",
+  "generated_at": "2026-11-26T18:49:08.158160+00:00",
+  "total_candidates": 5880,
+  "accepted_count": 5880,
+  "near_duplicates_rejected": 0,
+  "total_duplicate_rejections": 0,
+  "similarity_threshold": 0.85,
+  "by_reason": {},
+  "rejections": []
+}

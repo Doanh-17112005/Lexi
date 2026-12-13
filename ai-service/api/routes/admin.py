@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 
 from api.core.database import get_database
 from api.core.redis_client import get_redis
+from api.services.story_service import StoryService
 from api.models.story_schemas import (
     AdminStoryCreateRequest,
     ContextDescription,
@@ -335,13 +336,14 @@ async def list_admin_topics(
     db: AsyncIOMotorDatabase = Depends(get_database),
 ):
     """List topic chat stories for admin management."""
+    bounded_limit = max(1, min(limit, 500))
     cursor = (
         db["stories"]
         .find({"is_published": True})
         .sort("updated_at", -1)
-        .limit(max(1, min(limit, 500)))
+        .limit(bounded_limit)
     )
-    docs = await cursor.to_list(length=max(1, min(limit, 500)))
+    docs = await cursor.to_list(length=bounded_limit)
     stories = []
     for doc in docs:
         doc.pop("_id", None)
@@ -349,6 +351,9 @@ async def list_admin_topics(
             stories.append(StoryListItem(**doc).model_dump(mode="json"))
         except Exception as exc:
             logger.warning("Skipping invalid admin topic list item: %s", exc)
+    if not stories:
+        sample_items = StoryService(db).list_sample_story_items()
+        stories = [item.model_dump(mode="json") for item in sample_items[:bounded_limit]]
     return {"success": True, "data": {"topics": stories, "total": len(stories)}}
 
 

@@ -74,8 +74,6 @@ class _LeaderboardPodiumState extends State<LeaderboardPodium> {
     widget.onEntrySelected?.call(entry);
   }
 
-  static const _backgroundAspectRatio = 941 / 1672;
-
   @override
   Widget build(BuildContext context) {
     final first = widget.topThree.isNotEmpty ? widget.topThree[0] : null;
@@ -85,48 +83,50 @@ class _LeaderboardPodiumState extends State<LeaderboardPodium> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final backgroundHeight = width / _backgroundAspectRatio;
+        final height = constraints.maxHeight;
+        // Keep the podium compact so the ranking list sits right below it
+        // without leaving a large empty gap on desktop/web or tall screens.
+        final podiumCanvasHeight = (height * 0.44).clamp(220.0, 340.0);
 
         return SizedBox(
           width: width,
-          height: constraints.maxHeight,
+          height: height,
           child: Stack(
             clipBehavior: Clip.hardEdge,
             children: [
-              // Dont change slot positions, they are carefully calculated to fit the background design
               _buildHonorSlot(
                 context,
                 canvasWidth: width,
-                backgroundHeight: backgroundHeight,
+                backgroundHeight: podiumCanvasHeight,
                 entry: first,
                 rank: 1,
                 centerX: 0.5,
-                centerY: 0.17,
+                centerY: 0.32,
               ),
               _buildHonorSlot(
                 context,
                 canvasWidth: width,
-                backgroundHeight: backgroundHeight,
+                backgroundHeight: podiumCanvasHeight,
                 entry: second,
                 rank: 2,
-                centerX: 0.265,
-                centerY: 0.368,
+                centerX: 0.25,
+                centerY: 0.54,
               ),
               _buildHonorSlot(
                 context,
                 canvasWidth: width,
-                backgroundHeight: backgroundHeight,
+                backgroundHeight: podiumCanvasHeight,
                 entry: third,
                 rank: 3,
-                centerX: 0.735,
-                centerY: 0.368,
+                centerX: 0.75,
+                centerY: 0.54,
               ),
               DraggableScrollableSheet(
-                initialChildSize: 0.38,
-                minChildSize: 0.38,
-                maxChildSize: 0.67,
+                initialChildSize: 0.58,
+                minChildSize: 0.54,
+                maxChildSize: 0.88,
                 snap: true,
-                snapSizes: const [0.38, 0.67],
+                snapSizes: const [0.58, 0.88],
                 builder: (context, scrollController) {
                   return _buildRankingListPanel(context, scrollController);
                 },
@@ -343,12 +343,15 @@ class _LeaderboardPodiumState extends State<LeaderboardPodium> {
     ScrollController scrollController,
   ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final borderColor = AppColors.surfaceLight.withValues(
-      alpha: isDark ? 0.14 : 0.68,
-    );
-    final panelColor = isDark
-        ? AppColors.surfaceDark.withValues(alpha: 0.82)
-        : AppColors.surfaceLight.withValues(alpha: 0.85);
+    final u = context.universe;
+    final borderColor = u.isChristmasWinter
+        ? u.frostBorder
+        : AppColors.surfaceLight.withValues(alpha: isDark ? 0.14 : 0.68);
+    final panelColor = u.isChristmasWinter
+        ? u.surface.withValues(alpha: 0.92)
+        : (isDark
+              ? AppColors.surfaceDark.withValues(alpha: 0.82)
+              : AppColors.surfaceLight.withValues(alpha: 0.85));
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),

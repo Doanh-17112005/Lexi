@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
 import 'package:lexilingo_app/core/widgets/animated_ui_components.dart';
 import 'package:lexilingo_app/core/widgets/network_avatar_image.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/auth/presentation/providers/auth_provider.dart';
 import 'package:lexilingo_app/features/user/presentation/pages/legal_page.dart';
 import 'package:lexilingo_app/features/user/presentation/providers/settings_provider.dart';
@@ -55,16 +56,23 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
+    final u = context.universe;
 
     return Scaffold(
+      backgroundColor: u.scaffoldBackground,
       appBar: AppBar(
+        backgroundColor: u.isChristmasWinter ? u.headerGlassSurface : null,
         title: Text('settings.title'.tr()),
         leading: const AppBackButton(),
       ),
       body: settings.isLoading
           ? const Center(child: LottieLoadingWidget.medium())
-          : ListView(
-              padding: const EdgeInsets.all(16),
+          : Center(
+              child: ConstrainedBox(
+                key: const Key('settings-content-container'),
+                constraints: const BoxConstraints(maxWidth: 880),
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
               children: [
                 AnimatedListItem(
                   index: 0,
@@ -180,6 +188,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SizedBox(height: 40),
               ],
             ),
+              ),
+            ),
     );
   }
 
@@ -190,40 +200,61 @@ class _SettingsPageState extends State<SettingsPage> {
     required String subtitle,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
     final primaryColor = AppColorRoles.primary(isDark);
-    return Padding(
-      padding: const EdgeInsets.only(left: 4),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: primaryColor.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: primaryColor, size: 24),
+    final row = Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: primaryColor.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
           ),
-          const SizedBox(width: 12),
-          Column(
+          child: Icon(icon, color: primaryColor, size: 24),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 title,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: u.textPrimary,
+                ),
               ),
               Text(
                 subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColorRoles.textMuted(isDark),
+                  color: u.isChristmasWinter
+                      ? u.textSecondary
+                      : AppColorRoles.textMuted(isDark),
                 ),
               ),
             ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
+
+    if (u.isChristmasWinter) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: u.frostedSurface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: u.borderSubtle),
+        ),
+        child: row,
+      );
+    }
+
+    return Padding(padding: const EdgeInsets.only(left: 4), child: row);
   }
 
   Widget _buildLanguageSelector(
@@ -561,7 +592,11 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _buildThemeSelector(BuildContext context, SettingsProvider settings) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = AppColorRoles.primary(isDark);
+    final u = context.universe;
+    final isVi = context.locale.languageCode == 'vi';
+    final primaryColor = u.isChristmasWinter
+        ? u.teal
+        : AppColorRoles.primary(isDark);
     final themes = [
       {
         'code': 'light',
@@ -581,58 +616,153 @@ class _SettingsPageState extends State<SettingsPage> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: themes.map((theme) {
-            final isSelected = settings.theme == theme['code'];
-            final themeCode = theme['code'] as String;
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: themes.map((theme) {
+                final isSelected = settings.theme == theme['code'];
+                final themeCode = theme['code'] as String;
 
-            return InkWell(
-              key: Key('settings-theme-$themeCode'),
-              onTap: () async {
-                if (isSelected) return;
-                await settings.updateTheme(themeCode);
-              },
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? primaryColor.withValues(alpha: 0.1)
-                      : null,
-                  borderRadius: BorderRadius.circular(12),
-                  border: isSelected
-                      ? Border.all(color: primaryColor, width: 2)
-                      : null,
-                ),
-                child: Column(
-                  children: [
-                    Icon(
-                      theme['icon'] as IconData,
-                      color: isSelected
-                          ? primaryColor
-                          : AppColorRoles.textMuted(isDark),
-                      size: 28,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      (theme['name'] as String).tr(),
-                      style: TextStyle(
-                        fontWeight: isSelected
-                            ? FontWeight.bold
-                            : FontWeight.normal,
-                        color: isSelected ? primaryColor : null,
-                        fontSize: 12,
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: InkWell(
+                      key: Key('settings-theme-$themeCode'),
+                      onTap: () async {
+                        if (isSelected) return;
+                        await settings.updateTheme(themeCode);
+                      },
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? primaryColor.withValues(alpha: 0.1)
+                              : null,
+                          borderRadius: BorderRadius.circular(12),
+                          border: isSelected
+                              ? Border.all(color: primaryColor, width: 2)
+                              : null,
+                        ),
+                        child: Column(
+                          children: [
+                            Icon(
+                              theme['icon'] as IconData,
+                              color: isSelected
+                                  ? primaryColor
+                                  : AppColorRoles.textMuted(isDark),
+                              size: 28,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              (theme['name'] as String).tr(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontWeight: isSelected
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                color: isSelected ? primaryColor : null,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ],
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 16),
+            Divider(height: 1, color: u.borderSubtle),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Icon(
+                  settings.isChristmasWinter
+                      ? Icons.ac_unit_rounded
+                      : Icons.auto_awesome_rounded,
+                  size: 16,
+                  color: settings.isChristmasWinter ? u.teal : u.violet,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isVi ? 'Chủ đề theo mùa' : 'Seasonal Theme',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: u.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SeasonalThemeSwitcher(
+              selectedMode: settings.seasonalThemeMode,
+              onChanged: (mode) => settings.setSeasonalThemeMode(mode),
+            ),
+            if (settings.isChristmasWinter) ...[
+              const SizedBox(height: 14),
+              Divider(height: 1, color: u.borderSubtle),
+              const SizedBox(height: 12),
+              Text(
+                isVi
+                    ? 'Hiệu ứng Christmas Wonderland'
+                    : 'Christmas Wonderland Controls',
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: u.textPrimary,
                 ),
               ),
-            );
-          }).toList(),
+              const SizedBox(height: 6),
+              SwitchListTile.adaptive(
+                key: const Key('settings-seasonal-snow-switch'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(isVi ? 'Hiệu ứng tuyết rơi' : 'Snow effects'),
+                value: settings.snowEffectsEnabled,
+                onChanged: settings.setSnowEffectsEnabled,
+              ),
+              SwitchListTile.adaptive(
+                key: const Key('settings-seasonal-anim-switch'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(
+                  isVi ? 'Hoạt ảnh lễ hội' : 'Seasonal animations',
+                ),
+                value: settings.seasonalAnimationsEnabled,
+                onChanged: settings.setSeasonalAnimationsEnabled,
+              ),
+              SwitchListTile.adaptive(
+                key: const Key('settings-seasonal-music-switch'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(
+                  isVi
+                      ? 'Nhạc nền Giáng Sinh'
+                      : 'Christmas background music',
+                ),
+                subtitle: Text(
+                  isVi
+                      ? 'Giai điệu chuông nhẹ (mặc định tắt)'
+                      : 'Gentle winter celesta loop (OFF by default)',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: u.textMuted,
+                  ),
+                ),
+                value: settings.seasonalMusicEnabled,
+                onChanged: settings.setSeasonalMusicEnabled,
+              ),
+            ],
+          ],
         ),
       ),
     );

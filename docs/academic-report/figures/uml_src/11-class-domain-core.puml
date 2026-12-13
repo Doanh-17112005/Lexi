@@ -1,0 +1,96 @@
+﻿@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam dpi 200
+skinparam classAttributeIconSize 0
+
+class User {
+  +id: UUID
+  +email: str
+  +username: str
+  +level: str
+  +role_level: int
+  +is_verified: bool
+}
+
+class Course {
+  +id: UUID
+  +title: str
+  +level: str
+  +total_lessons: int
+  +is_published: bool
+}
+
+class Unit {
+  +id: UUID
+  +course_id: UUID
+  +title: str
+  +order_index: int
+}
+
+class Lesson {
+  +id: UUID
+  +unit_id: UUID
+  +title: str
+  +content: dict
+  +xp_reward: int
+}
+
+class VocabularyItem {
+  +id: UUID
+  +word: str
+  +part_of_speech: PartOfSpeech
+  +difficulty_level: DifficultyLevel
+  +translation: dict
+  +tags: dict
+}
+
+class UserVocabulary {
+  +id: UUID
+  +user_id: UUID
+  +vocabulary_id: UUID
+  +stability: float
+  +difficulty: float
+  +next_review_date: datetime
+}
+
+class ContentBankItem {
+  +id: UUID
+  +slug: str
+  +content_type: str
+  +skill: str
+  +cefr_level: str
+  +qa_status: str
+  +publication_status: str
+}
+
+class GameSession {
+  +id: UUID
+  +user_id: UUID
+  +game_type: str
+  +cefr_level: str
+  +xp_earned: int
+}
+
+class ProficiencyService {
+  +skill_for_game(game_type)
+  +record_exercise_results()
+  +evaluate_level_promotion()
+}
+
+class LexiChatService {
+  +route_intent()
+  +stream_response()
+  +persist_messages()
+}
+
+Course "1" *-- "*" Unit
+Unit "1" *-- "*" Lesson
+User "1" -- "*" UserVocabulary
+VocabularyItem "1" -- "*" UserVocabulary
+User "1" -- "*" GameSession
+GameSession ..> ProficiencyService : cập nhật điểm CEFR
+User ..> LexiChatService : gửi lượt hội thoại
+@enduml
+

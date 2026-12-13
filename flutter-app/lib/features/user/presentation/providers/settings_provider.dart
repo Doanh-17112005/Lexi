@@ -18,7 +18,12 @@ class SettingsProvider extends ChangeNotifier {
   String? _activeUserId;
   String? _confirmedLanguage;
   late String _theme;
+  late SeasonalThemeMode _seasonalThemeMode;
+  late bool _snowEffectsEnabled;
+  late bool _seasonalAnimationsEnabled;
+  late bool _seasonalMusicEnabled;
   Future<void> _localThemePersistenceQueue = Future.value();
+  Future<void> _localSeasonalPersistenceQueue = Future.value();
   Future<void> _settingsPersistenceQueue = Future.value();
   bool _isLoading = false;
   String? _error;
@@ -33,6 +38,11 @@ class SettingsProvider extends ChangeNotifier {
        _themePreferenceStore = themePreferenceStore,
        _apiClient = apiClient {
     _theme = _themePreferenceStore.readTheme();
+    _seasonalThemeMode = _themePreferenceStore.readSeasonalTheme();
+    _snowEffectsEnabled = _themePreferenceStore.readSeasonalSnowEnabled();
+    _seasonalAnimationsEnabled =
+        _themePreferenceStore.readSeasonalAnimationsEnabled();
+    _seasonalMusicEnabled = _themePreferenceStore.readSeasonalMusicEnabled();
   }
 
   Future<Map<String, dynamic>> getReferralCode() {
@@ -47,6 +57,11 @@ class SettingsProvider extends ChangeNotifier {
   String get language => _settings?.language ?? 'en';
   int get dailyGoalXP => _settings?.dailyGoalXP ?? 50;
   String get theme => _theme;
+  SeasonalThemeMode get seasonalThemeMode => _seasonalThemeMode;
+  bool get isChristmasWinter => _seasonalThemeMode.isChristmasWinter;
+  bool get snowEffectsEnabled => _snowEffectsEnabled;
+  bool get seasonalAnimationsEnabled => _seasonalAnimationsEnabled;
+  bool get seasonalMusicEnabled => _seasonalMusicEnabled;
   bool get notificationEnabled => _settings?.notificationEnabled ?? true;
   String get notificationTime => _settings?.notificationTime ?? '09:00';
   bool get soundEnabled => _settings?.soundEnabled ?? true;
@@ -342,6 +357,101 @@ class SettingsProvider extends ChangeNotifier {
   Future<String?> _persistLocalTheme(String normalizedTheme) async {
     try {
       await _themePreferenceStore.writeTheme(normalizedTheme);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  /// Update seasonal theme preference (`universe` vs `christmasWinter`),
+  /// cleanly decoupled from [themeMode] (`light` / `dark` / `system`).
+  Future<void> setSeasonalThemeMode(SeasonalThemeMode mode) async {
+    if (_seasonalThemeMode == mode &&
+        _themePreferenceStore.hasSeasonalPreference) {
+      return;
+    }
+    _seasonalThemeMode = mode;
+    _error = null;
+    notifyListeners();
+    _syncSeasonalMusic();
+
+    final persistence = _localSeasonalPersistenceQueue.then(
+      (_) => _persistLocalSeasonalTheme(mode),
+    );
+    _localSeasonalPersistenceQueue = persistence.then<void>((_) {});
+    final persistenceError = await persistence;
+    if (persistenceError != null && _seasonalThemeMode == mode) {
+      _error = persistenceError;
+      notifyListeners();
+    }
+  }
+
+  /// Toggle between Default LexiLingo Universe and Christmas Winter themes.
+  Future<void> toggleSeasonalTheme() {
+    final next = _seasonalThemeMode == SeasonalThemeMode.christmasWinter
+        ? SeasonalThemeMode.universe
+        : SeasonalThemeMode.christmasWinter;
+    return setSeasonalThemeMode(next);
+  }
+
+  Future<void> setSnowEffectsEnabled(bool enabled) async {
+    if (_snowEffectsEnabled == enabled) return;
+    _snowEffectsEnabled = enabled;
+    _error = null;
+    notifyListeners();
+    await _enqueueLocalSeasonalWrite(
+      () => _themePreferenceStore.writeSeasonalSnowEnabled(enabled),
+    );
+  }
+
+  Future<void> setSeasonalAnimationsEnabled(bool enabled) async {
+    if (_seasonalAnimationsEnabled == enabled) return;
+    _seasonalAnimationsEnabled = enabled;
+    _error = null;
+    notifyListeners();
+    await _enqueueLocalSeasonalWrite(
+      () => _themePreferenceStore.writeSeasonalAnimationsEnabled(enabled),
+    );
+  }
+
+  Future<void> setSeasonalMusicEnabled(bool enabled) async {
+    if (_seasonalMusicEnabled == enabled) return;
+    _seasonalMusicEnabled = enabled;
+    _error = null;
+    notifyListeners();
+    _syncSeasonalMusic();
+    await _enqueueLocalSeasonalWrite(
+      () => _themePreferenceStore.writeSeasonalMusicEnabled(enabled),
+    );
+  }
+
+  void _syncSeasonalMusic() {
+    final shouldPlay = isChristmasWinter && _seasonalMusicEnabled;
+    if (shouldPlay || SoundService.instance.isSeasonalMusicActive) {
+      SoundService.instance.setSeasonalMusicActive(shouldPlay);
+    }
+  }
+
+  Future<void> _enqueueLocalSeasonalWrite(Future<void> Function() write) async {
+    final persistence = _localSeasonalPersistenceQueue.then((_) async {
+      try {
+        await write();
+        return null;
+      } catch (e) {
+        return e.toString();
+      }
+    });
+    _localSeasonalPersistenceQueue = persistence.then<void>((_) {});
+    final error = await persistence;
+    if (error != null) {
+      _error = error;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> _persistLocalSeasonalTheme(SeasonalThemeMode mode) async {
+    try {
+      await _themePreferenceStore.writeSeasonalTheme(mode);
       return null;
     } catch (e) {
       return e.toString();

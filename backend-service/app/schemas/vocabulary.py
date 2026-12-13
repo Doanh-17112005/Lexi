@@ -5,7 +5,7 @@ Phase 3: Request/Response models for vocabulary API
 
 import uuid
 from datetime import datetime
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.services.vocabulary_catalog_policy import normalize_all_tags
@@ -306,3 +306,161 @@ class VocabularyBulkAddRequest(BaseModel):
     vocabulary_ids: List[uuid.UUID] = Field(
         ..., max_length=200, description="List of vocabulary IDs to add"
     )
+
+
+# ===== Admin Staging & Editorial QA Schemas =====
+
+
+class LexicalSenseSchema(BaseModel):
+    """Structured sense entry within a lexical record."""
+    model_config = ConfigDict(populate_by_name=True)
+
+    sense_id: Optional[str] = None
+    cefr_level: Optional[str] = None
+    definition: str = Field(..., min_length=3)
+    vietnamese_meaning: str = Field(..., min_length=1)
+    sense_register: Optional[str] = Field(default="neutral", alias="register")
+
+
+class CommonMistakeSchema(BaseModel):
+    """Learner common-mistake contrast note."""
+    mistake: str = Field(..., min_length=1)
+    correction: str = Field(..., min_length=1)
+    explanation_vi: Optional[str] = ""
+
+
+class AdminVocabularyCreateRequest(BaseModel):
+    """Create a rich lexical vocabulary item (defaults to DRAFT / NEEDS_REVIEW)."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    word: str = Field(..., min_length=1, max_length=255)
+    lemma: Optional[str] = Field(default=None, max_length=255)
+    inflections: List[str] = Field(default_factory=list)
+    part_of_speech: str = Field(default="noun", max_length=32)
+    cefr_level: str = Field(default="A1", max_length=2)
+    ipa: Optional[str] = Field(default=None, max_length=100)
+    definition: str = Field(..., min_length=3)
+    vietnamese_meaning: str = Field(..., min_length=1)
+    senses: List[LexicalSenseSchema] = Field(default_factory=list)
+    examples_en: List[str] = Field(default_factory=list)
+    examples_vi: List[str] = Field(default_factory=list)
+    collocations: List[str] = Field(default_factory=list)
+    common_mistakes: List[Any] = Field(default_factory=list)
+    synonyms: List[str] = Field(default_factory=list)
+    antonyms: List[str] = Field(default_factory=list)
+    memory_tip: Optional[str] = None
+    topic_tags: List[str] = Field(default_factory=lambda: ["general"])
+    source_attribution: Optional[Any] = None
+    source_reference: Optional[str] = Field(default=None, max_length=500)
+    license_provenance: Optional[Any] = None
+    audit_status: Optional[Literal["CONFIRMED_SOURCE", "CONFLICT", "BLOCKED"]] = None
+
+
+class AdminVocabularyUpdateRequest(BaseModel):
+    """Non-destructive update for a rich lexical vocabulary item."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    word: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    lemma: Optional[str] = Field(default=None, max_length=255)
+    inflections: Optional[List[str]] = None
+    part_of_speech: Optional[str] = Field(default=None, max_length=32)
+    cefr_level: Optional[str] = Field(default=None, max_length=2)
+    ipa: Optional[str] = Field(default=None, max_length=100)
+    definition: Optional[str] = None
+    vietnamese_meaning: Optional[str] = None
+    senses: Optional[List[LexicalSenseSchema]] = None
+    examples_en: Optional[List[str]] = None
+    examples_vi: Optional[List[str]] = None
+    collocations: Optional[List[str]] = None
+    common_mistakes: Optional[List[Any]] = None
+    synonyms: Optional[List[str]] = None
+    antonyms: Optional[List[str]] = None
+    memory_tip: Optional[str] = None
+    topic_tags: Optional[List[str]] = None
+    source_attribution: Optional[Any] = None
+    source_reference: Optional[str] = Field(default=None, max_length=500)
+    license_provenance: Optional[Any] = None
+    audit_status: Optional[Literal["CONFIRMED_SOURCE", "CONFLICT", "BLOCKED"]] = None
+    review_notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class AdminVocabularyQAReviewRequest(BaseModel):
+    """Explicit human editorial QA decision payload."""
+    action: Literal["approve", "request_changes", "quarantine"]
+    source_reference: Optional[str] = Field(default=None, max_length=500)
+    source_attribution: Optional[Any] = None
+    license_provenance: Optional[Any] = None
+    review_notes: Optional[str] = Field(default=None, max_length=1000)
+    resolve_audit_conflict: bool = False
+    confirm_ai_review: bool = False
+
+
+class AdminVocabularyItemResponse(BaseModel):
+    """Rich lexical vocabulary representation for Admin QA workflows."""
+    id: str
+    word: str
+    lemma: str
+    inflections: List[str] = Field(default_factory=list)
+    definition: str
+    translation: Optional[Any] = None
+    vietnamese_meaning: str = ""
+    part_of_speech: str
+    pronunciation: Optional[str] = None
+    ipa: Optional[str] = None
+    difficulty_level: str
+    cefr_level: str
+    senses: List[Dict[str, Any]] = Field(default_factory=list)
+    examples_en: List[str] = Field(default_factory=list)
+    examples_vi: List[str] = Field(default_factory=list)
+    collocations: List[str] = Field(default_factory=list)
+    common_mistakes: List[Any] = Field(default_factory=list)
+    synonyms: List[str] = Field(default_factory=list)
+    antonyms: List[str] = Field(default_factory=list)
+    memory_tip: Optional[str] = None
+    tags: List[str] = Field(default_factory=list)
+    topics: List[str] = Field(default_factory=list)
+    topic_tags: List[str] = Field(default_factory=list)
+    qa_status: str
+    audit_status: Optional[str] = None
+    publication_status: str
+    publication_state: str
+    provenance: str
+    source_reference: Optional[str] = None
+    source_attribution: Optional[Any] = None
+    license_provenance: Optional[Any] = None
+    review_notes: Optional[str] = None
+    reviewed_by: Optional[str] = None
+    reviewed_at: Optional[str] = None
+    validation_errors: List[str] = Field(default_factory=list)
+    is_complete: bool = False
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class AdminVocabularyListResponse(BaseModel):
+    """Paginated rich vocabulary list for Admin QA console."""
+    items: List[AdminVocabularyItemResponse]
+    total: int
+    limit: int
+    offset: int
+    has_more: bool
+
+
+class AdminVocabularyQAReviewResponse(BaseModel):
+    """Result of an explicit Admin QA review action."""
+    item: AdminVocabularyItemResponse
+    action: str
+    warnings: List[str] = Field(default_factory=list)
+    message: str
+
+
+class VocabularyStagingSummaryResponse(BaseModel):
+    """Combined live DB + curated staging catalog QA & CEFR summary."""
+    target_verified_count: int
+    target_note: Optional[str] = None
+    cefr_targets: Dict[str, int] = Field(default_factory=dict)
+    cefr_progress: Dict[str, Any] = Field(default_factory=dict)
+    verified_progress_pct: float
+    live_db: Dict[str, Any]
+    staging_catalog: Dict[str, Any]
+    generated_at: str

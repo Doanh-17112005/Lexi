@@ -54,6 +54,7 @@ XP_SOURCE_CAPS = {
     "book":              25,
     "lesson":            50,
     "daily_challenge":   50,
+    "weekly_recap":      50,
 }
 
 

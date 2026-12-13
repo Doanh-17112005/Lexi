@@ -32,6 +32,13 @@ from app.schemas.progress import (
     ProgressStatsResponse
 )
 from app.schemas.response import ApiResponse
+from app.schemas.weekly_recap import (
+    WeeklyQuickQuizRequest,
+    WeeklyQuickQuizResponse,
+    WeeklyQuickQuizSubmitRequest,
+    WeeklyQuickQuizSubmitResponse,
+    WeeklyRecapResponse,
+)
 from app.models.user import User
 from app.models.progress import Streak, DailyActivity, LessonCompletion
 from app.models.course import Lesson, Unit
@@ -45,6 +52,11 @@ from app.services.rank_service import (
     calculate_rank as calc_rank,
 )
 from app.services.streak_service import record_daily_activity, update_user_streak
+from app.services.weekly_recap_service import (
+    build_weekly_recap,
+    create_weekly_quick_quiz,
+    submit_weekly_quick_quiz,
+)
 from app.crud.gamification import WalletCRUD
 
 router = APIRouter(prefix="/progress", tags=["Progress"])
@@ -146,7 +158,7 @@ async def get_my_progress(
         'course_progress': course_progress_list
     }
 
-    await set_cached(cache_key, response_data, ttl=30)
+    await set_cached(cache_key, response_data, ttl=5)
     response.headers["X-Cache-Version"] = compute_cache_version(response_data)
     response.headers["X-Cache-Source"] = "origin"
 
@@ -274,7 +286,7 @@ async def complete_lesson(
         )
         
         # Update course progress
-        course_progress = await ProgressCRUD.update_course_progress(
+        await ProgressCRUD.update_course_progress(
             db,
             str(current_user.id),
             course_id,
@@ -291,8 +303,6 @@ async def complete_lesson(
         
         if xp_earned > 0:
             old_xp = current_user.total_xp or 0
-            old_numeric_level = current_user.numeric_level or 1
-            old_proficiency = current_user.level or "A1"
             
             new_xp = old_xp + xp_earned
             current_user.total_xp = new_xp
@@ -655,7 +665,7 @@ async def get_my_streak(
         'is_daily_reward_available': is_active_today and (streak.last_reward_claim_date != today or streak.last_reward_claim_date is None),
     }
 
-    await set_cached(cache_key, response_data, ttl=30)
+    await set_cached(cache_key, response_data, ttl=5)
 
     return ApiResponse(
         success=True,
@@ -928,4 +938,51 @@ async def claim_daily_reward(
         success=True,
         message=f"Successfully claimed {reward_gems} gems!",
         data=response_data
+    )
+
+
+@router.get("/weekly-recap", response_model=ApiResponse[WeeklyRecapResponse])
+async def get_weekly_recap(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ApiResponse[WeeklyRecapResponse]:
+    """Return Weekly AI Recap card summary (6-skill radar delta + Top 3 errors + stats)."""
+    recap = await build_weekly_recap(db, current_user)
+    return ApiResponse(
+        success=True,
+        message="Weekly recap retrieved successfully",
+        data=recap,
+    )
+
+
+@router.post("/weekly-recap/quick-quiz", response_model=ApiResponse[WeeklyQuickQuizResponse])
+async def start_weekly_recap_quick_quiz(
+    body: WeeklyQuickQuizRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ApiResponse[WeeklyQuickQuizResponse]:
+    """Generate a targeted 5-question Mini-Quiz addressing up to 3 weekly error categories."""
+    quiz = await create_weekly_quick_quiz(db, current_user, body)
+    return ApiResponse(
+        success=True,
+        message="Weekly recap quick quiz generated",
+        data=quiz,
+    )
+
+
+@router.post(
+    "/weekly-recap/quick-quiz/submit",
+    response_model=ApiResponse[WeeklyQuickQuizSubmitResponse],
+)
+async def submit_weekly_recap_quick_quiz_route(
+    body: WeeklyQuickQuizSubmitRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ApiResponse[WeeklyQuickQuizSubmitResponse]:
+    """Grade the 5-question Weekly Recap Quiz, award idempotent XP, and update mistake priority."""
+    result = await submit_weekly_quick_quiz(db, current_user, body)
+    return ApiResponse(
+        success=True,
+        message="Weekly recap quick quiz graded",
+        data=result,
     )

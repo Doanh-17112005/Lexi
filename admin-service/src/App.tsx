@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from "react";
-import { Routes, Route } from "react-router-dom";
+import { Navigate, Routes, Route } from "react-router-dom";
 import { I18nProvider, useI18n } from "./lib/i18n";
 import { AuthProvider, useAuth } from "./components/AuthProvider";
 import { RequireAuth } from "./components/RequireAuth";
@@ -10,7 +10,7 @@ import {
   PenTool, BarChart3, Languages, Trophy, ShoppingBag,
   Megaphone, ScrollText, Activity, Settings,
   Shield, Database, Bot, ArrowRight, ArrowLeft, MessageSquare, Swords, Bell,
-  ClipboardCheck, Gauge
+  ClipboardCheck, Gauge, Library
 } from "lucide-react";
 
 // Lazy-loaded components
@@ -32,6 +32,7 @@ const UserManagementPage = lazy(() => import("./pages/UserManagementPage"));
 const LogsPage = lazy(() => import("./pages/LogsPage").then(m => ({ default: m.LogsPage })));
 const MonitoringPage = lazy(() => import("./pages/MonitoringPage").then(m => ({ default: m.MonitoringPage })));
 const ContentLabPage = lazy(() => import("./pages/ContentLabPage").then(m => ({ default: m.ContentLabPage })));
+const ContentBankPage = lazy(() => import("./pages/ContentBankPage").then(m => ({ default: m.ContentBankPage })));
 const ContentQaQueuePage = lazy(() => import("./pages/ContentQaQueuePage").then(m => ({ default: m.ContentQaQueuePage })));
 const DatabasePage = lazy(() => import("./pages/DatabasePage").then(m => ({ default: m.DatabasePage })));
 const AiModelsPage = lazy(() => import("./pages/AiModelsPage").then(m => ({ default: m.AiModelsPage })));
@@ -64,6 +65,7 @@ const AppRoutes = () => {
     { to: "/admin/lessons", label: t.nav.lessons, icon: <FileText size={18} /> },
     { to: "/admin/topics", label: t.nav.topics, icon: <MessageSquare size={18} /> },
     { to: "/admin/content-lab", label: t.nav.grammarTest, icon: <PenTool size={18} /> },
+    { to: "/admin/content-bank", label: "Content Bank", icon: <Library size={18} />, description: "CEFR A1-C2 Content Bank Lifecycle" },
     { to: "/admin/content-qa", label: t.nav.contentQaQueue, icon: <ClipboardCheck size={18} /> },
     { to: "/admin/content-analytics", label: t.nav.contentAnalytics, icon: <BarChart3 size={18} /> },
     { to: "/admin/ai-quality", label: t.nav.aiQuality, icon: <Gauge size={18} /> },
@@ -99,6 +101,7 @@ const AppRoutes = () => {
           <Route path="/" element={<RoleRedirectPage />} />
 
           <Route element={<RequireRole allowed={["admin", "super_admin"]} />}>
+            <Route path="/content-bank" element={<Navigate to="/admin/content-bank" replace />} />
             <Route element={<AppShell title={t.appShell.adminDashboard} role="admin" navItems={adminNav} />}>
               <Route path="/admin" element={<EnhancedAdminDashboard />} />
               <Route path="/admin/users" element={<UserManagementPage />} />
@@ -111,6 +114,7 @@ const AppRoutes = () => {
               <Route path="/admin/lessons" element={<LessonsPage />} />
               <Route path="/admin/topics" element={<TopicsPage />} />
               <Route path="/admin/content-lab" element={<ContentLabPage />} />
+              <Route path="/admin/content-bank" element={<ContentBankPage />} />
               <Route path="/admin/content-qa" element={<ContentQaQueuePage />} />
               <Route path="/admin/content-analytics" element={<ContentAnalyticsPage />} />
               <Route path="/admin/ai-quality" element={<AiQualityDashboardPage />} />

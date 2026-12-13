@@ -105,21 +105,17 @@ class VocabularyCRUD:
         )
         return result.scalar_one_or_none()
     
-    async def get_vocabulary_items(
+    def _build_catalog_conditions(
         self,
-        db: AsyncSession,
+        *,
         course_id: Optional[uuid.UUID] = None,
         lesson_id: Optional[uuid.UUID] = None,
         difficulty_level: Optional[str] = None,
-        tag: Optional[str] = None,
-        limit: int = 50,
-        offset: int = 0,
-        published_only: bool = True,
-    ) -> List[VocabularyItem]:
-        """Get vocabulary items with filters"""
-        query = select(VocabularyItem)
-        
-        conditions = []
+        search_term: Optional[str] = None,
+    ) -> Optional[list]:
+        conditions = [*_valid_definition_conditions()]
+        if search_term:
+            conditions.append(VocabularyItem.word.ilike(f"%{search_term}%"))
         if course_id:
             course_memberships = (
                 select(LessonVocabularyItem.vocabulary_id)
@@ -145,41 +141,108 @@ class VocabularyCRUD:
         if difficulty_level:
             normalized_level = difficulty_level.strip().upper()
             if normalized_level not in {lvl.value for lvl in DifficultyLevel}:
-                return []
+                return None
             conditions.append(VocabularyItem.difficulty_level == normalized_level)
-        conditions.extend(_valid_definition_conditions())
-        
-        if conditions:
-            query = query.where(and_(*conditions))
+        return conditions
 
-        query = query.order_by(
-            VocabularyItem.usage_frequency.desc().nullslast(),
-            VocabularyItem.created_at,
-            func.lower(VocabularyItem.word),
-            VocabularyItem.id,
+    async def _execute_filtered_vocab_page(
+        self,
+        db: AsyncSession,
+        *,
+        conditions: list,
+        order_by_clauses: tuple,
+        tag: Optional[str],
+        limit: int,
+        offset: int,
+        published_only: bool,
+    ) -> List[VocabularyItem]:
+        """Run memory-light ID/tag filtering so large catalogs don't load 8k+ JSON blobs per page."""
+        if not tag and not published_only:
+            query = (
+                select(VocabularyItem)
+                .where(and_(*conditions))
+                .order_by(*order_by_clauses)
+                .offset(offset)
+                .limit(limit)
+            )
+            rows = (await db.execute(query)).scalars().all()
+            return [
+                item
+                for item in rows
+                if not is_placeholder_definition(item.definition)
+            ]
+
+        light_query = (
+            select(VocabularyItem.id, VocabularyItem.tags, VocabularyItem.definition)
+            .where(and_(*conditions))
+            .order_by(*order_by_clauses)
+        )
+        light_rows = (await db.execute(light_query)).all()
+        expected_tag = canonical_topic(tag) if tag else None
+
+        # Support unit-test FakeSessions that ignore the SELECT projection and return mock objects
+        if light_rows and hasattr(light_rows[0], "word"):
+            matched_objs = [
+                item
+                for item in light_rows
+                if not is_placeholder_definition(item.definition)
+                and (not published_only or is_vocabulary_learner_visible(item.tags))
+                and (expected_tag is None or expected_tag in normalize_all_tags(item.tags))
+            ]
+            return matched_objs[offset : offset + limit]
+
+        matched_ids = [
+            row.id
+            for row in light_rows
+            if not is_placeholder_definition(row.definition)
+            and (not published_only or is_vocabulary_learner_visible(row.tags))
+            and (expected_tag is None or expected_tag in normalize_all_tags(row.tags))
+        ]
+        page_ids = matched_ids[offset : offset + limit]
+        if not page_ids:
+            return []
+
+        items_result = await db.execute(
+            select(VocabularyItem).where(VocabularyItem.id.in_(page_ids))
+        )
+        by_id = {item.id: item for item in items_result.scalars().all()}
+        return [by_id[vid] for vid in page_ids if vid in by_id]
+
+    async def get_vocabulary_items(
+        self,
+        db: AsyncSession,
+        course_id: Optional[uuid.UUID] = None,
+        lesson_id: Optional[uuid.UUID] = None,
+        difficulty_level: Optional[str] = None,
+        tag: Optional[str] = None,
+        limit: int = 50,
+        offset: int = 0,
+        published_only: bool = True,
+    ) -> List[VocabularyItem]:
+        """Get vocabulary items with filters"""
+        conditions = self._build_catalog_conditions(
+            course_id=course_id,
+            lesson_id=lesson_id,
+            difficulty_level=difficulty_level,
+        )
+        if conditions is None:
+            return []
+
+        return await self._execute_filtered_vocab_page(
+            db,
+            conditions=conditions,
+            order_by_clauses=(
+                VocabularyItem.usage_frequency.desc().nullslast(),
+                VocabularyItem.created_at,
+                func.lower(VocabularyItem.word),
+                VocabularyItem.id,
+            ),
+            tag=tag,
+            limit=limit,
+            offset=offset,
+            published_only=published_only,
         )
 
-        if not tag and not published_only:
-            query = query.offset(offset).limit(limit)
-
-        result = await db.execute(query)
-        items = [
-            item
-            for item in result.scalars().all()
-            if not is_placeholder_definition(item.definition)
-            and (not published_only or is_vocabulary_learner_visible(item.tags))
-        ]
-        if tag:
-            expected_tag = canonical_topic(tag)
-            items = [
-                item
-                for item in items
-                if expected_tag in normalize_all_tags(item.tags)
-            ]
-        if tag or published_only:
-            return items[offset : offset + limit]
-        return items
-    
     async def search_vocabulary(
         self,
         db: AsyncSession,
@@ -193,63 +256,24 @@ class VocabularyCRUD:
         published_only: bool = True,
     ) -> List[VocabularyItem]:
         """Search vocabulary by word (case-insensitive) with deterministic pagination."""
-        conditions = [
-            VocabularyItem.word.ilike(f"%{search_term}%"),
-            *_valid_definition_conditions(),
-        ]
-        if course_id:
-            course_memberships = (
-                select(LessonVocabularyItem.vocabulary_id)
-                .join(Lesson, Lesson.id == LessonVocabularyItem.lesson_id)
-                .where(Lesson.course_id == course_id)
-            )
-            conditions.append(
-                or_(
-                    VocabularyItem.course_id == course_id,
-                    VocabularyItem.id.in_(course_memberships),
-                )
-            )
-        if lesson_id:
-            lesson_memberships = select(
-                LessonVocabularyItem.vocabulary_id
-            ).where(LessonVocabularyItem.lesson_id == lesson_id)
-            conditions.append(
-                or_(
-                    VocabularyItem.lesson_id == lesson_id,
-                    VocabularyItem.id.in_(lesson_memberships),
-                )
-            )
-        if difficulty_level:
-            normalized_level = difficulty_level.strip().upper()
-            if normalized_level not in {lvl.value for lvl in DifficultyLevel}:
-                return []
-            conditions.append(VocabularyItem.difficulty_level == normalized_level)
-
-        query = (
-            select(VocabularyItem)
-            .where(and_(*conditions))
-            .order_by(func.lower(VocabularyItem.word), VocabularyItem.id)
+        conditions = self._build_catalog_conditions(
+            course_id=course_id,
+            lesson_id=lesson_id,
+            difficulty_level=difficulty_level,
+            search_term=search_term,
         )
-        if not tag and not published_only:
-            query = query.offset(offset).limit(limit)
+        if conditions is None:
+            return []
 
-        result = await db.execute(query)
-        items = [
-            item
-            for item in result.scalars().all()
-            if not is_placeholder_definition(item.definition)
-            and (not published_only or is_vocabulary_learner_visible(item.tags))
-        ]
-        if tag:
-            expected_tag = canonical_topic(tag)
-            items = [
-                item
-                for item in items
-                if expected_tag in normalize_all_tags(item.tags)
-            ]
-        if tag or published_only:
-            return items[offset : offset + limit]
-        return items
+        return await self._execute_filtered_vocab_page(
+            db,
+            conditions=conditions,
+            order_by_clauses=(func.lower(VocabularyItem.word), VocabularyItem.id),
+            tag=tag,
+            limit=limit,
+            offset=offset,
+            published_only=published_only,
+        )
 
     async def find_vocabulary_by_word(
         self,

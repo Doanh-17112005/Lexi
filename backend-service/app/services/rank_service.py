@@ -210,9 +210,18 @@ def check_rank_change(
     )
 
 
-def apply_rank_info_to_user(user, rank_info: RankInfo) -> None:
-    """Persist the user's single rank tier and cached rank score components."""
+def apply_rank_info_to_user(user, rank_info: RankInfo) -> bool:
+    """Persist the user's single rank tier and cached rank score components when changed."""
+    changed = (
+        getattr(user, "rank", None) != rank_info.rank.value
+        or getattr(user, "rank_score", None) != rank_info.score
+        or getattr(user, "rank_level_score", None) != rank_info.level_score
+        or getattr(user, "rank_proficiency_score", None) != rank_info.proficiency_score
+    )
+    if not changed:
+        return False
     user.rank = rank_info.rank.value
     user.rank_score = rank_info.score
     user.rank_level_score = rank_info.level_score
     user.rank_proficiency_score = rank_info.proficiency_score
+    return True

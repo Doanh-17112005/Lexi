@@ -1,0 +1,42 @@
+@startuml
+left to right direction
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam nodesep 16
+skinparam ranksep 40
+
+actor "Learner" as Learner
+
+rectangle "Nhóm 4: Trợ lý AI Lexi và Luyện nói (UC20–UC25)" {
+  usecase "UC20: Trò chuyện đa chế độ\ntrợ lý AI Lexi Smart Auto" as UC20
+  usecase "UC21: Luyện hội thoại nhập vai\ntheo Chủ đề và Câu chuyện" as UC21
+  usecase "UC22: Quản lý lịch sử\nvà phiên hội thoại AI" as UC22
+  usecase "UC23: Luyện nói và nghe phản hồi\nmột chiều (STT/TTS)" as UC23
+  usecase "UC24: Đàm thoại giọng nói song công\nthời gian thực [Đang bị khóa]" as UC24
+  usecase "UC25: Suy luận Ollama cục bộ và\nTRACE-CAG ngoài [Đang bị khóa]" as UC25
+}
+
+actor "Cloud LLM Providers" as LLM <<External>>
+actor "Ollama Local LLM\n[Đang bị khóa]" as Ollama <<External>>
+
+Learner -- UC20
+Learner -- UC21
+Learner -- UC22
+Learner -- UC23
+Learner -- UC24
+Learner -- UC25
+
+UC20 .> UC22 : <<include>>
+UC21 .> UC22 : <<include>>
+UC23 .> UC20 : <<extend>>\n(nhập giọng nói)
+UC24 .> UC23 : <<extend>>
+
+UC20 -- LLM
+UC21 -- LLM
+UC25 -- Ollama
+@enduml

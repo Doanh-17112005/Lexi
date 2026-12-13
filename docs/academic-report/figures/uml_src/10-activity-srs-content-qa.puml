@@ -1,0 +1,54 @@
+﻿@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam dpi 200
+
+|Học viên (Ôn tập FSRS)|
+start
+:Mở màn hình Ôn tập từ vựng;
+:Tải danh sách đến hạn\n(GET /vocabulary/due);
+if (Còn từ đến hạn?) then (Có)
+  :Hiển thị Flashcard mặt trước;
+  :Học viên nhớ lại và lật thẻ xem nghĩa/IPA;
+  :Chọn mức độ đánh giá (Again / Hard / Good / Easy);
+  :Gửi POST /vocabulary/review/{id};
+  :Backend tính Stability và Next Review Date (FSRS);
+  :Cập nhật XP, Streak và Hồ sơ kỹ năng;
+else (Không)
+  :Hiển thị hoàn tất mục tiêu ôn tập trong ngày;
+endif
+stop
+
+|Quản trị viên (Kiểm duyệt Content Bank QA)|
+start
+:Nhập hoặc sinh học liệu mới (Content Lab / Bulk Import);
+:Lưu DB ở trạng thái NEEDS_REVIEW và DRAFT;
+:Kiểm tra trùng lặp near_dup_hash và định dạng;
+if (Đạt tiêu chuẩn nội dung và nguồn?) then (Đạt)
+  :Admin gửi POST /admin/content-bank/items/{id}/review (Approve);
+  :Chuyển trạng thái sang VERIFIED và PUBLISHED;
+  :Ghi nhật ký ContentBankAuditLog;
+  :Học viên truy cập được qua Six-Skill Studio;
+else (Không đạt)
+  :Đánh dấu REJECTED hoặc QUARANTINED;
+  :Cách ly khỏi luồng học viên;
+endif
+stop
+
+|Học viên (Báo cáo tuần Weekly AI Recap)|
+start
+:Mở màn hình Báo cáo tuần\n(GET /progress/weekly-recap);
+:Đối chiếu điểm 6 kỹ năng Radar tuần này với snapshot tuần trước;
+:Gom nhóm Top 3 lỗi từ Sổ lỗi sai trong 7 ngày gần nhất;
+if (Làm Mini-Quiz 5 câu diệt lỗi?) then (Có)
+  :Gửi POST /progress/weekly-recap/quick-quiz;
+  :Nhận đúng 5 câu hỏi sát 3 lỗi trọng tâm;
+  :Hoàn thành và nộp bài qua /quick-quiz/submit;
+  :Cộng XP chuẩn chống trùng và giảm ưu tiên lỗi đã sửa;
+else (Xem tóm tắt)
+  :Lưu lại trạng thái báo cáo tuần hiện tại;
+endif
+stop
+@enduml
+

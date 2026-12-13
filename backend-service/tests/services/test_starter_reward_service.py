@@ -8,7 +8,7 @@ from app.models.gamification import UserWallet, WalletTransaction
 from app.models.notification import Notification
 from app.models.rbac import Role
 from app.models.reward_grant import UserRewardGrant
-from app.models.user import User
+from app.models.user import User, UserIdentity
 from app.crud.gamification import WalletCRUD
 from app.core.cache import build_cache_key
 from app.services.starter_reward_service import StarterRewardService
@@ -21,6 +21,7 @@ async def db_session():
     tables = [
         Role.__table__,
         User.__table__,
+        UserIdentity.__table__,
         UserWallet.__table__,
         WalletTransaction.__table__,
         Notification.__table__,

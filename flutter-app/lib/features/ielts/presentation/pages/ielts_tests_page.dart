@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/di/service_locator.dart';
+import '../../../../core/theme/universe_theme.dart';
+import '../../../../core/widgets/seasonal/seasonal_widgets.dart';
 import '../../domain/entities/ielts_entities.dart';
 import '../providers/ielts_provider.dart';
 import 'ielts_sitting_page.dart';
@@ -27,10 +29,15 @@ class _IeltsTestsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final u = context.universe;
     final provider = context.watch<IeltsProvider>();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('IELTS Practice Tests')),
+      backgroundColor: u.isChristmasWinter ? Colors.transparent : null,
+      appBar: AppBar(
+        backgroundColor: u.isChristmasWinter ? u.surface : null,
+        title: const Text('IELTS Practice Tests'),
+      ),
       body: RefreshIndicator(
         onRefresh: () async {
           await provider.loadTests();
@@ -41,6 +48,21 @@ class _IeltsTestsView extends StatelessWidget {
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  if (u.isChristmasWinter) ...[
+                    WinterHeroCard(
+                      badgeLabel: 'Winter IELTS Prep',
+                      title: 'Stay Focused with Lexi',
+                      subtitle:
+                          'Practice full Academic & General Training sections at your own pace.',
+                      leading: const OtterMascotWidget(
+                        expression: OtterExpression.encouraging,
+                        santaCostume: true,
+                        size: 52,
+                      ),
+                      padding: const EdgeInsets.all(16),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   if (provider.error != null)
                     Card(
                       color: theme.colorScheme.errorContainer,

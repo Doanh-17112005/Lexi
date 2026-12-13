@@ -11,10 +11,39 @@ class SoundService {
   static final SoundService instance = SoundService._();
 
   bool _enabled = true;
+  bool _seasonalMusicActive = false;
 
   final AudioPlayer _player = AudioPlayer();
+  AudioPlayer? _musicPlayer;
+
+  bool get isSeasonalMusicActive => _seasonalMusicActive;
 
   void setEnabled(bool enabled) => _enabled = enabled;
+
+  /// Controls gentle seasonal background loop (`winter_chime_loop.wav`).
+  /// Defaults to off and stops cleanly whenever deactivated or backgrounded.
+  Future<void> setSeasonalMusicActive(bool active) async {
+    if (_seasonalMusicActive == active) return;
+    _seasonalMusicActive = active;
+    if (!active) {
+      try {
+        await _musicPlayer?.stop();
+      } catch (_) {
+        // Swallow platform/dispose audio errors safely.
+      }
+      return;
+    }
+
+    try {
+      final player = _musicPlayer ??= AudioPlayer();
+      await player.setVolume(0.28);
+      await player.setLoopMode(LoopMode.one);
+      await player.setAsset('assets/sounds/winter_chime_loop.wav');
+      await player.play();
+    } catch (_) {
+      // Swallow autoplay/platform channel failure without interrupting UX.
+    }
+  }
 
   Future<void> playCorrect() => _play('assets/sounds/correct.wav');
   Future<void> playWrong()   => _play('assets/sounds/wrong.wav');
@@ -33,5 +62,8 @@ class SoundService {
     }
   }
 
-  void dispose() => _player.dispose();
+  void dispose() {
+    _player.dispose();
+    _musicPlayer?.dispose();
+  }
 }

@@ -199,23 +199,23 @@ export const LoginPage = () => {
                 <path d="M8.56 2.75c4.37 6.03 6.02 9.42 8.03 17.72m2.54-15.38c-3.72 4.35-8.94 5.66-16.88 5.85m19.5 1.9c-3.5-.93-6.63-.82-8.94 0-2.58.92-5.01 2.86-7.44 6.32" />
               </svg>
             </span>
-            <span>Multi-language AI tutor (Qwen · Gemini)</span>
+            <span>AI Tutor with TRACE-CAG &amp; Gemini</span>
           </div>
         </div>
         <div className="login-hero-stats">
           <div className="login-hero-stat">
-            <span className="login-hero-stat-num">50K+</span>
-            <span className="login-hero-stat-label">Learners</span>
+            <span className="login-hero-stat-num">A1–C2</span>
+            <span className="login-hero-stat-label">CEFR Levels</span>
           </div>
           <div className="login-hero-stat-divider" />
           <div className="login-hero-stat">
-            <span className="login-hero-stat-num">200+</span>
-            <span className="login-hero-stat-label">Lessons</span>
+            <span className="login-hero-stat-num">6 Skills</span>
+            <span className="login-hero-stat-label">Adaptive Practice</span>
           </div>
           <div className="login-hero-stat-divider" />
           <div className="login-hero-stat">
-            <span className="login-hero-stat-num">98%</span>
-            <span className="login-hero-stat-label">Satisfaction</span>
+            <span className="login-hero-stat-num">TRACE-CAG</span>
+            <span className="login-hero-stat-label">Graph AI Engine</span>
           </div>
         </div>
       </div>

@@ -223,6 +223,23 @@ class TestTopicFeatures:
         assert response["data"]["topics"][0]["icon_key"] == "repair"
 
     @pytest.mark.asyncio
+    async def test_admin_list_topics_falls_back_to_sample_stories_when_db_empty(self, mock_mongodb):
+        """When MongoDB stories collection is empty, admin topics lists bundled default stories."""
+        from api.routes.admin import list_admin_topics
+
+        mock_cursor = MagicMock()
+        mock_cursor.sort.return_value = mock_cursor
+        mock_cursor.limit.return_value = mock_cursor
+        mock_cursor.to_list = AsyncMock(return_value=[])
+        mock_mongodb["stories"].find = MagicMock(return_value=mock_cursor)
+
+        response = await list_admin_topics(limit=100, _key="admin", db=mock_mongodb)
+
+        assert response["success"] is True
+        assert response["data"]["total"] > 0
+        assert len(response["data"]["topics"]) == response["data"]["total"]
+
+    @pytest.mark.asyncio
     async def test_topic_preloader_bundle(self, mock_mongodb, mock_redis, sample_story):
         """Task 2.2 & 2.3: Verify preloader builds correct bundle and warms Redis."""
         doc_service_provider = MagicMock()

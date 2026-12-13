@@ -4,6 +4,7 @@ import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/gamification/presentation/widgets/rank_asset_icon.dart';
 
 enum LeagueCeremonyType { promotion, demotion }
@@ -201,6 +202,16 @@ class _LeagueCeremonyScreenState extends State<LeagueCeremonyScreen>
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  if (context.universe.isChristmasWinter) ...[
+                    OtterMascotWidget(
+                      expression: isPromotion
+                          ? OtterExpression.celebrating
+                          : OtterExpression.encouraging,
+                      santaCostume: true,
+                      size: 56,
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   FadeTransition(
                     opacity: _headerFade,
                     child: _StatusChip(

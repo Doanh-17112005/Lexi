@@ -46,7 +46,8 @@
     "dayCount": {
       "one": "{} jour",
       "other": "{} jours"
-    }
+    },
+    "loadMore": "Charger plus"
   },
   "auth": {
     "login": "Connexion",
@@ -285,7 +286,22 @@
     "recTypeVocab": "Vocabulaire",
     "recTypeVideo": "Vidéo",
     "recTypeNews": "Actualités",
-    "recTypeOther": "Suggestion"
+    "recTypeOther": "Suggestion",
+    "universeAskLexi": "Demander à Lexi",
+    "universeBrowseCourses": "Tous les cours",
+    "universeCompanionStage1": "Étincelle Stellaire",
+    "universeCompanionStage2": "Explorateur Orbital",
+    "universeCompanionStage3": "Voyageur Nébuleux",
+    "universeCompanionStage4": "Mentor Nova",
+    "universeCompanionStatus": "{xp} XP gagnés · série de {streak} j",
+    "universeCoursesCount": "{count} cours publiés",
+    "universeHeroBadge": "ORBITE ACTUELLE",
+    "universeMistakes": "Carnet d’erreurs",
+    "universeSpeakLab": "Labo pratique",
+    "universeStartSubtitle": "Lancez votre premier module CEFR guidé ou pratiquez avec Lexi AI.",
+    "universeStartTitle": "Commencez votre orbite anglaise",
+    "universeSubtitle": "Votre Univers Anglais",
+    "universeSwitchTheme": "Basculer mode clair/sombre"
   },
   "course": {
     "title": "Cours",
@@ -334,7 +350,36 @@
     "courseCount": {
       "one": "{} cours",
       "other": "{} cours"
-    }
+    },
+    "galaxyAchievementsCount": "{unlocked}/{total}",
+    "galaxyCourseDetails": "Infos du cours",
+    "galaxyMilestoneCompletedBody": "Vous avez terminé toutes les leçons disponibles de ce monde. Révisez à tout moment.",
+    "galaxyMilestoneProgressBody": "{done}/{total} leçons terminées dans ce monde.",
+    "galaxyMilestoneTitle": "Étape orbitale atteinte !",
+    "galaxyNoContentBody": "Seules les leçons validées et publiées apparaissent ici. Explorez un autre monde CEFR.",
+    "galaxyNoContentTitle": "Aucune leçon publiée sur cette orbite",
+    "galaxyPathHint": "Sélectionnez un monde CEFR pour voir ses unités et leçons réelles.",
+    "galaxyResumeLesson": "Reprendre",
+    "galaxyReviewLesson": "Réviser",
+    "galaxyStartLesson": "Commencer",
+    "galaxyStatusActive": "En orbite",
+    "galaxyStatusAvailable": "Prêt",
+    "galaxyStatusCompleted": "Maîtrisé",
+    "galaxyStatusEmpty": "Inexploré",
+    "galaxyStatusLocked": "Verrouillé",
+    "galaxySubtitle": "Parcours CEFR A1–C2",
+    "galaxyTitle": "Lexi Galaxy",
+    "galaxyUnitProgress": "{done}/{total} terminé",
+    "galaxyViewList": "Liste",
+    "galaxyViewMap": "Galaxie",
+    "galaxyWorldA1Tag": "Bases et première orbite",
+    "galaxyWorldA2Tag": "Communication quotidienne",
+    "galaxyWorldB1Tag": "Aisance pratique",
+    "galaxyWorldB2Tag": "Maîtrise professionnelle",
+    "galaxyWorldC1Tag": "Académique et IELTS",
+    "galaxyWorldC2Tag": "Maîtrise native",
+    "galaxyWorldNotLinked": "Aucun cours publié n’est lié au niveau {cefr}.",
+    "galaxyWorldsSummary": "{active} actifs · {total} mondes CEFR"
   },
   "lesson": {
     "sessionTitle": "Apprentissage",
@@ -452,7 +497,13 @@
     "easyDifficulty": "Facile",
     "perfectDifficulty": "Parfait!",
     "blackout": "Panne d'électricité (0)",
-    "perfectFive": "Parfait (5)"
+    "perfectFive": "Parfait (5)",
+    "savedWordsTooltip": "Mots enregistrés",
+    "freshDailyDeckTooltip": "Passer aux nouvelles cartes du jour",
+    "statusMastered": "Maîtrisé",
+    "statusLearning": "En cours",
+    "savedWordsTitle": "Vocabulaire enregistré",
+    "savedWordsEmpty": "Aucun mot dans cette section pour le moment."
   },
   "voice": {
     "practiceTitle": "Pratique vocale",
@@ -1126,7 +1177,12 @@
     "playAgainButton": "Rejouer",
     "backToGamesButton": "Retour aux jeux",
     "xpNotAwarded": "XP was not awarded. Your game result is preserved.",
-    "retryXp": "Retry XP award"
+    "retryXp": "Retry XP award",
+    "changeModeButton": "Changer de mode",
+    "changeModeTitle": "Changer de mode et niveau",
+    "playNextNewSet": "Continuer — Nouvelle série",
+    "replayThisRound": "Rejouer cette manche",
+    "reviewMistakesButton": "Réviser les mots manqués"
   },
   "spellingBee": {
     "wordProgress": "Mot {current}/{total}",
@@ -1144,14 +1200,17 @@
     "abandonTitle": "Quit game?",
     "abandonBody": "XP will be based on words answered correctly so far.",
     "keepPlaying": "Keep playing",
-    "quit": "Quit"
+    "quit": "Quit",
+    "tapToListen": "Appuyer pour écouter"
   },
   "wordScramble": {
     "wordProgress": "Mot {current} de {total}",
     "yourAnswerLabel": "Votre Réponse:",
     "availableLettersLabel": "Lettres disponibles :",
     "hintButton": "Indice",
-    "skipButton": "Sauter"
+    "skipButton": "Sauter",
+    "fullDefinitionLabel": "Définition complète",
+    "hintCardLabel": "Indice"
   },
   "fillBlank": {
     "questionProgress": "Question {current}/{total}",
@@ -1169,7 +1228,8 @@
     "hint3Label": "Indice 3",
     "hintFreeLabel": "Gratuit",
     "hintUsedLabel": "Utilisé",
-    "wordRevealLabel": "Le mot était : {word}"
+    "wordRevealLabel": "Le mot était : {word}",
+    "answerRevealLabel": "Non terminé"
   },
   "grammarQuiz": {
     "questionProgress": "Question {current}/{total}",
@@ -1419,7 +1479,13 @@
     "answerIncorrect": "Incorrect",
     "savingAnswer": "Enregistrement de la réponse...",
     "answerSaveFailed": "La réponse n’a pas été enregistrée. Vérifiez la connexion et réessayez.",
-    "retrySave": "Réenregistrer"
+    "retrySave": "Réenregistrer",
+    "deepExplainButton": "Explication détaillée",
+    "flaggedForReview": "Marqué à réviser",
+    "moreExamplesButton": "Plus d'exemples",
+    "reviewThisItem": "Réviser cet élément",
+    "saveToNotebook": "Enregistrer dans le carnet",
+    "savedToNotebook": "Enregistré"
   },
   "learning": {
     "checkAnswer": "Vérifier la réponse",
@@ -1563,7 +1629,23 @@
     "tagCrawl": "Collectés",
     "tagSociety": "Société",
     "tagSeed": "Base",
-    "tagHistory": "Histoire"
+    "tagHistory": "Histoire",
+    "addToFlashcardsBtn": "Ajouter aux cartes",
+    "addedToFlashcardsShort": "Ajouté aux cartes !",
+    "sensesLabel": "Sens",
+    "collocationsLabel": "Collocations",
+    "synonymsAntonymsLabel": "Synonymes et antonymes",
+    "synonymsLabel": "Synonymes",
+    "antonymsLabel": "Antonymes",
+    "commonMistakesLabel": "Erreurs courantes",
+    "memoryTipLabel": "Astuce de mémorisation",
+    "wordAndDefinitionRequired": "Veuillez saisir le mot et sa définition.",
+    "tapToRecord": "Appuyez pour enregistrer",
+    "micPermissionRequired": "L'autorisation du microphone est requise.",
+    "recordingStartFailed": "Impossible de démarrer l'enregistrement : {error}",
+    "recordingEmpty": "Aucun son enregistré n'a été capturé. Veuillez réessayer.",
+    "recordingStopFailed": "Impossible d'arrêter l'enregistrement : {error}",
+    "recordingPlayFailed": "Impossible de lire l'enregistrement : {error}"
   },
   "legal": {
     "privacy_title": "Politique de confidentialité",
@@ -1727,7 +1809,8 @@
     "markReviewed": "Mark reviewed",
     "delete": "Delete",
     "deleteTitle": "Delete mistake?",
-    "deleteMessage": "This removes the item from your notebook."
+    "deleteMessage": "This removes the item from your notebook.",
+    "practiceCount": "Réviser les erreurs ({count})"
   },
   "vocabQuiz": {
     "title": "Vocabulary Quiz",
@@ -1783,5 +1866,76 @@
       "news": "Actualités",
       "book": "Livres"
     }
+  },
+  "writingDiff": {
+    "title": "Comparaison & Amélioration IA",
+    "subtitle": "Comparez vos phrases originales avec une version B2/C1 plus naturelle.",
+    "inlineMode": "Diff en ligne",
+    "sideBySideMode": "Côte à côte (Original vs. B2/C1)",
+    "originalLabel": "Votre texte original",
+    "upgradedLabel": "Version améliorée {level}",
+    "targetLevelLabel": "Cible :",
+    "loading": "Analyse en cours et génération des améliorations B2/C1...",
+    "emptyNoIssues": "Votre rédaction est déjà naturelle pour ce niveau !",
+    "retry": "Réessayer",
+    "explanationsTitle": "Explications détaillées",
+    "saveToMistakeNotebook": "Enregistrer",
+    "savedToMistakeNotebook": "Enregistré",
+    "saveSuccess": "Enregistré dans le carnet d’erreurs.",
+    "saveError": "Impossible d’enregistrer pour le moment.",
+    "categoryVietlish": "Calque",
+    "categoryGrammar": "Grammaire",
+    "categoryWordChoice": "Vocabulaire",
+    "categoryCohesion": "Cohésion",
+    "tapHint": "Touchez un segment coloré pour voir l’explication.",
+    "openDiffButton": "Voir l’analyse IA",
+    "loadError": "Impossible de générer la comparaison d'écriture IA pour le moment."
+  },
+  "weeklyRecap": {
+    "bannerBadge": "Bilan Hebdo IA",
+    "bannerTitle": "Votre bilan hebdomadaire",
+    "bannerSubtitle": "Découvrez votre meilleure progression, vos 3 erreurs fréquentes et un quiz rapide.",
+    "bannerCta": "Voir le bilan",
+    "screenTitle": "Votre bilan hebdomadaire",
+    "periodLabel": "Semaine {week} ({start} – {end})",
+    "weeklyXp": "XP hebdo",
+    "streakDays": "Série",
+    "wordsReviewed": "Mots révisés",
+    "activeDays": "Jours actifs",
+    "card1Title": "Compétence la plus en progrès",
+    "mostImprovedBadge": "En hausse",
+    "beforeLabel": "Avant",
+    "afterLabel": "Actuel",
+    "deltaLabel": "Écart",
+    "noHistoryYet": "Base initiale",
+    "allSkillsComparison": "Comparaison des 6 compétences",
+    "card2Title": "Top 3 des erreurs à corriger",
+    "mistakeCountBadge": "{count} fois",
+    "sampleLabel": "Exemple récent",
+    "quickTipLabel": "Astuce rapide",
+    "emptyErrorsTitle": "Aucune erreur répétée cette semaine !",
+    "emptyErrorsSubtitle": "Faites tout de même un Mini-Quiz de 5 questions.",
+    "ctaStartQuiz": "Corriger ces 3 erreurs (Quiz 5 questions)",
+    "ctaStartPracticeQuiz": "Lancer le Mini-Quiz 5 questions",
+    "quizTitle": "Mini-Quiz Hebdomadaire",
+    "questionProgress": "Question {current}/{total}",
+    "fillBlankHint": "Saisissez votre réponse en anglais...",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "submitQuiz": "Valider",
+    "submitting": "Correction...",
+    "resultTitle": "Résultats du Mini-Quiz",
+    "scoreLabel": "{correct}/{total} correctes",
+    "xpEarned": "+{xp} XP",
+    "mistakesResolved": "{count} erreurs mises à jour",
+    "yourAnswer": "Votre réponse",
+    "correctAnswer": "Bonne réponse",
+    "explanationLabel": "Explication",
+    "ruleLabel": "Règle rapide",
+    "backToRecap": "Retour au bilan",
+    "retakeQuiz": "Nouveau quiz",
+    "loadError": "Impossible de charger le bilan hebdomadaire.",
+    "blankAnswer": "(vide)",
+    "answeredCount": "Répondu {answered}/{total}"
   }
 }

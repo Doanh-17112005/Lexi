@@ -52,6 +52,7 @@ from app.schemas.course import (
 )
 from app.schemas.response import ApiResponse
 from app.services import check_achievements_for_user
+from app.services.game_explanation_service import build_lesson_exercise_explanation
 from app.services.proficiency_service import ProficiencyService
 from app.services.skill_attribution import attribute_exercises
 from app.schemas.proficiency import ExerciseResult, ProficiencyLevel, SkillType
@@ -908,7 +909,7 @@ async def submit_answer(
         )
     
     # Validate answer against lesson content
-    is_correct, correct_answer, explanation, concept_id = await _validate_answer(
+    is_correct, correct_answer, explanation, concept_id, matched_context = await _validate_answer_with_context(
         lesson=lesson,
         question_id=str(request.question_id),
         question_type=request.question_type.value,
@@ -962,6 +963,21 @@ async def submit_answer(
     await db.commit()
     await db.refresh(qa)
     
+    lesson_level = "A1"
+    if isinstance(lesson.content, dict) and lesson.content.get("level"):
+        lesson_level = str(lesson.content["level"]).upper()
+    explanation_detail = build_lesson_exercise_explanation(
+        question=matched_context.get("question", str(request.question_id)),
+        correct_answer=correct_answer if isinstance(correct_answer, str) else str(correct_answer or ""),
+        options=matched_context.get("options"),
+        raw_explanation=explanation,
+        cefr_level=matched_context.get("cefr_level") or lesson_level,
+        topic=matched_context.get("topic"),
+        vietnamese_translation=matched_context.get("vietnamese_translation"),
+        ipa=matched_context.get("ipa"),
+        part_of_speech=matched_context.get("part_of_speech"),
+    )
+
     return ApiResponse(
         success=True,
         message="Correct! Well done!" if is_correct else "Incorrect. Keep trying!",
@@ -970,6 +986,7 @@ async def submit_answer(
             is_correct=is_correct,
             correct_answer=correct_answer,
             explanation=explanation,
+            explanation_detail=explanation_detail,
             xp_earned=xp,
             lives_remaining=attempt.lives_remaining,
             hints_remaining=max(
@@ -1026,17 +1043,33 @@ async def _validate_answer(
     Validate user answer against lesson content.
     Returns (is_correct, correct_answer, explanation, concept_id)
     """
+    is_correct, correct_answer, explanation, concept_id, _ = await _validate_answer_with_context(
+        lesson=lesson,
+        question_id=question_id,
+        question_type=question_type,
+        user_answer=user_answer,
+    )
+    return is_correct, correct_answer, explanation, concept_id
+
+
+async def _validate_answer_with_context(
+    lesson: Optional[Lesson],
+    question_id: str,
+    question_type: str,
+    user_answer: any
+) -> tuple[bool, str, str, Optional[str], dict]:
+    """Validate user answer and return matched exercise context for deep explanations."""
     correct_answer = ""
     explanation = "Keep practicing!"
+    context: dict = {}
 
-    # Try to find the exercise in lesson content
     if lesson and lesson.content and isinstance(lesson.content, dict):
+        lesson_level = str(lesson.content.get("level") or "").strip().upper() or None
         exercises = lesson.content.get('exercises', [])
         for ex in exercises:
             if str(ex.get('id', '')) == question_id:
                 correct_answer = str(ex.get('correct_answer', ''))
                 explanation = ex.get('explanation', 'Check the correct answer and try again.')
-
                 ui_type = ex.get("ui_type")
                 is_correct = _answers_match(
                     user_answer,
@@ -1044,15 +1077,24 @@ async def _validate_answer(
                     question_type,
                     ui_type,
                 )
-                # A free-form answer we merely accepted is not evidence about
-                # the concept: we know the learner wrote something, not whether
-                # they were right. Withholding concept_id keeps that guess out
-                # of the BKT/FSRS schedule, which would otherwise move mastery
-                # on an outcome nothing actually verified.
                 concept_id = None if _is_free_form_writing(ui_type) else ex.get("concept_id")
-                return is_correct, correct_answer, explanation, concept_id
+                raw_opts = ex.get("options") or []
+                opt_texts = [
+                    str(o.get("text") if isinstance(o, dict) else o)
+                    for o in raw_opts
+                    if o is not None
+                ]
+                context = {
+                    "question": str(ex.get("question") or ""),
+                    "options": opt_texts,
+                    "cefr_level": str(ex.get("cefr_level") or lesson_level or "A1"),
+                    "topic": ex.get("topic"),
+                    "vietnamese_translation": ex.get("vietnamese_translation"),
+                    "ipa": ex.get("ipa"),
+                    "part_of_speech": ex.get("part_of_speech"),
+                }
+                return is_correct, correct_answer, explanation, concept_id, context
 
-    # Fallback: look up in the dynamic demo exercise set for this lesson
     if lesson and not settings.is_production:
         demo_ex_list = _generate_demo_exercises(lesson.title)
         for demo_ex in demo_ex_list:
@@ -1065,11 +1107,20 @@ async def _validate_answer(
                     question_type,
                     demo_ex.ui_type,
                 )
-                return is_correct, correct_answer, explanation, None
+                opt_texts = [
+                    str(getattr(o, "text", o))
+                    for o in (demo_ex.options or [])
+                ]
+                context = {
+                    "question": demo_ex.question or "",
+                    "options": opt_texts,
+                    "cefr_level": "A1",
+                    "topic": getattr(demo_ex, "topic", None),
+                }
+                return is_correct, correct_answer, explanation, None, context
 
-    # Last resort: direct comparison
     is_correct = _normalize_answer(user_answer, question_type) == _normalize_answer(correct_answer, question_type)
-    return is_correct, correct_answer, explanation, None
+    return is_correct, correct_answer, explanation, None, context
 
 
 async def _find_next_lesson(db: AsyncSession, current_lesson: Lesson) -> Optional[UUID]:
@@ -1419,7 +1470,7 @@ async def complete_lesson(
     new_progress = await ProgressCRUD.calculate_course_progress(
         db, str(current_user.id), str(lesson.course_id)
     )
-    course_progress = await ProgressCRUD.update_course_progress(
+    await ProgressCRUD.update_course_progress(
         db,
         str(current_user.id),
         str(lesson.course_id),

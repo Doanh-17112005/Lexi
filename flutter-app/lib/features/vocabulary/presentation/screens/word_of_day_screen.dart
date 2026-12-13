@@ -4,8 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:lexilingo_app/core/di/service_locator.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
 import 'package:lexilingo_app/core/widgets/cefr_badge.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
+import 'package:lexilingo_app/features/vocabulary/data/models/vocabulary_tags.dart';
 import 'package:lexilingo_app/features/vocabulary/domain/entities/vocabulary_item_entity.dart';
 import 'package:lexilingo_app/features/vocabulary/domain/repositories/vocabulary_repository.dart';
+import 'package:lexilingo_app/features/voice/presentation/widgets/speak_button.dart';
 
 /// Full-screen Word of the Day view.
 /// Receives [VocabularyItemEntity] via Navigator arguments.
@@ -54,12 +57,15 @@ class _WordOfDayScreenState extends State<WordOfDayScreen>
     }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
     final localizedTranslation = word.getTranslation(
       context.locale.languageCode,
     );
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight),
       appBar: AppBar(
         title: Text('vocabulary.wordOfTheDay'.tr()),
         backgroundColor: Colors.transparent,
@@ -88,14 +94,26 @@ class _WordOfDayScreenState extends State<WordOfDayScreen>
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: AppColorRoles.primaryGradient(isDark),
+                      colors: u.isChristmasWinter
+                          ? [
+                              u.midnightBlue,
+                              Color.lerp(u.midnightBlue, u.pineGreen, 0.35)!,
+                            ]
+                          : AppColorRoles.primaryGradient(isDark),
                     ),
                     borderRadius: BorderRadius.circular(24),
+                    border: u.isChristmasWinter
+                        ? Border.all(
+                            color: u.warmGold.withValues(alpha: 0.45),
+                            width: 1.5,
+                          )
+                        : null,
                     boxShadow: [
                       BoxShadow(
-                        color: AppColorRoles.primary(
-                          isDark,
-                        ).withValues(alpha: 0.25),
+                        color: (u.isChristmasWinter
+                                ? u.midnightBlue
+                                : AppColorRoles.primary(isDark))
+                            .withValues(alpha: 0.25),
                         blurRadius: 20,
                         offset: const Offset(0, 8),
                       ),
@@ -111,34 +129,62 @@ class _WordOfDayScreenState extends State<WordOfDayScreen>
                             onColored: true,
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            word.partOfSpeech,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.white.withValues(alpha: 0.8),
-                              fontStyle: FontStyle.italic,
+                          Expanded(
+                            child: Text(
+                              word.partOfSpeech,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.white.withValues(alpha: 0.8),
+                                fontStyle: FontStyle.italic,
+                              ),
                             ),
                           ),
+                          if (u.isChristmasWinter)
+                            const OtterMascotWidget(
+                              expression: OtterExpression.happy,
+                              santaCostume: true,
+                              size: 46,
+                            ),
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Text(
-                        word.word,
-                        style: const TextStyle(
-                          fontSize: 40,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          letterSpacing: -0.5,
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              word.word,
+                              style: const TextStyle(
+                                fontSize: 38,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                          ),
+                          SpeakIconButton(
+                            text: word.word,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        ],
                       ),
-                      if (word.pronunciation != null) ...[
+                      if (word.pronunciation != null &&
+                          word.pronunciation!.trim().isNotEmpty) ...[
                         const SizedBox(height: 4),
                         Text(
-                          word.pronunciation!,
+                          '/${word.pronunciation!.trim().replaceAll(RegExp(r'^/+|/+$'), '')}/',
                           style: TextStyle(
                             fontSize: 16,
                             color: Colors.white.withValues(alpha: 0.8),
                             fontStyle: FontStyle.italic,
+                            fontFamilyFallback: const [
+                              'Noto Sans',
+                              'Segoe UI',
+                              'Roboto',
+                              'Arial',
+                              'sans-serif',
+                            ],
                           ),
                         ),
                       ],
@@ -211,6 +257,11 @@ class _WordOfDayScreenState extends State<WordOfDayScreen>
                                   ),
                                 ),
                               ),
+                              SpeakIconButton(
+                                text: example,
+                                size: 18,
+                                color: AppColorRoles.primary(isDark),
+                              ),
                             ],
                           ),
                         );
@@ -219,32 +270,112 @@ class _WordOfDayScreenState extends State<WordOfDayScreen>
                   ),
                 ],
 
-                // Tags
-                if (word.tags != null && word.tags!.isNotEmpty) ...[
+                // Tags (filter out internal QA/provenance metadata)
+                Builder(
+                  builder: (context) {
+                    final visibleTags = filterLearnerTopicTags(word.tags);
+                    if (visibleTags.isEmpty) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: visibleTags.map((tag) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColorRoles.primary(
+                                isDark,
+                              ).withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              '#$tag',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColorRoles.primary(isDark),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    );
+                  },
+                ),
+
+                if (word.senses.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: word.tags!.map((tag) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColorRoles.primary(isDark).withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          '#$tag',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppColorRoles.primary(isDark),
-                            fontWeight: FontWeight.w500,
+                  _Section(
+                    title: 'vocabulary.sensesLabel'.tr(),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: word.senses
+                          .map(
+                            (s) => Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text(
+                                '• [${s['pos'] ?? ''}] ${s['en'] ?? ''} — ${s['vi'] ?? ''}',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: AppColorRoles.textPrimary(isDark),
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
+                ],
+
+                if (word.collocations.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _Section(
+                    title: 'vocabulary.collocationsLabel'.tr(),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: word.collocations
+                          .map((c) => Chip(label: Text(c)))
+                          .toList(),
+                    ),
+                  ),
+                ],
+
+                if (word.synonyms.isNotEmpty || word.antonyms.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _Section(
+                    title: 'vocabulary.synonymsAntonymsLabel'.tr(),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (word.synonyms.isNotEmpty)
+                          Text(
+                            '${'vocabulary.synonymsLabel'.tr()}: ${word.synonyms.join(', ')}',
                           ),
-                        ),
-                      );
-                    }).toList(),
+                        if (word.antonyms.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              '${'vocabulary.antonymsLabel'.tr()}: ${word.antonyms.join(', ')}',
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+
+                if (word.memoryTip != null) ...[
+                  const SizedBox(height: 16),
+                  _Section(
+                    title: 'vocabulary.memoryTipLabel'.tr(),
+                    child: Text(
+                      word.memoryTip!,
+                      style: const TextStyle(fontStyle: FontStyle.italic),
+                    ),
                   ),
                 ],
 
@@ -269,8 +400,8 @@ class _WordOfDayScreenState extends State<WordOfDayScreen>
                     ),
                     label: Text(
                       _addedToCollection
-                          ? 'Added to Flashcards!'
-                          : 'Add to Flashcards',
+                          ? 'vocabulary.addedToFlashcardsShort'.tr()
+                          : 'vocabulary.addToFlashcardsBtn'.tr(),
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 16,
@@ -293,9 +424,22 @@ class _WordOfDayScreenState extends State<WordOfDayScreen>
     HapticFeedback.lightImpact();
     final repo = sl<VocabularyRepository>();
     final result = await repo.addToCollection(word.id);
-    if (!mounted) return;
+    if (!context.mounted) return;
     result.fold(
-      (_) {},
+      (failure) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              failure.message.isNotEmpty
+                  ? failure.message
+                  : 'vocabulary.saveWordFailed'.tr(),
+            ),
+            backgroundColor: AppColors.errorBright,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      },
       (_) {
         setState(() => _addedToCollection = true);
         ScaffoldMessenger.of(context).showSnackBar(

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:lexilingo_app/core/error/failures.dart';
+import 'package:lexilingo_app/core/services/content_bank_service.dart';
 import 'package:lexilingo_app/core/services/skill_event_recorder.dart';
 import 'package:lexilingo_app/features/level/domain/entities/proficiency_entity.dart';
 import 'package:lexilingo_app/features/level/presentation/providers/proficiency_provider.dart';
@@ -15,19 +16,24 @@ import 'package:lexilingo_app/features/voice/domain/usecases/transcribe_audio_us
 enum VoiceState { idle, recording, processing, playing, error }
 
 /// Voice Provider
-/// Manages state for voice recording, playback, and pronunciation assessment
+/// Manages state for voice recording, playback, and honest speaking evaluation
 class VoiceProvider extends ChangeNotifier {
   final TranscribeAudioUseCase transcribeAudioUseCase;
   final SynthesizeSpeechUseCase synthesizeSpeechUseCase;
   final AssessPronunciationUseCase assessPronunciationUseCase;
   final SkillEventRecorder skillRecorder;
+  final ContentBankService? contentBankService;
 
   VoiceProvider({
     this.skillRecorder = const SkillEventRecorder(),
+    this.contentBankService,
     required this.transcribeAudioUseCase,
     required this.synthesizeSpeechUseCase,
     required this.assessPronunciationUseCase,
   });
+
+  ContentBankService get _contentBank =>
+      contentBankService ?? ContentBankService();
 
   VoiceState _state = VoiceState.idle;
   String? _errorMessage;
@@ -134,12 +140,17 @@ class VoiceProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Assess pronunciation against target text
+  /// Assess speaking attempt via audio STT + Unified Content Bank rubric evaluation.
   Future<PronunciationScore?> assessPronunciation({
     required Uint8List audioData,
     required String filename,
     required String targetText,
     String? language,
+    String subMode = 'read_aloud',
+    String cefrLevel = 'B1',
+    String? targetIpa,
+    String? contentItemId,
+    String? sessionId,
   }) async {
     if (targetText.isEmpty) {
       _errorMessage = 'Target text cannot be empty';
@@ -168,32 +179,181 @@ class VoiceProvider extends ChangeNotifier {
         notifyListeners();
         return null;
       },
-      (score) {
-        _lastPronunciationScore = score;
+      (rawScore) async {
+        // When remote STT has no phoneme acoustic alignment, route transcript
+        // through the honest rubric evaluator rather than displaying naive
+        // word-overlap percentages as phonetic pronunciation.
+        final enriched = rawScore.acousticPronunciationAvailable
+            ? rawScore
+            : await _evaluateAndBuildScore(
+                userTranscript: rawScore.userTranscript,
+                targetText: targetText,
+                subMode: subMode,
+                cefrLevel: cefrLevel,
+                targetIpa: targetIpa,
+              );
+
+        _lastPronunciationScore = enriched;
         _state = VoiceState.idle;
         notifyListeners();
-        unawaited(_recordSpeakingEvidence(score));
-        return score;
+        if (contentItemId != null && contentItemId.isNotEmpty) {
+          unawaited(
+            _contentBank.recordEncounter(
+              contentItemId: contentItemId,
+              isCorrect: enriched.overallScore >= 65,
+              score: enriched.overallScore.toDouble(),
+              sessionId: sessionId,
+              userAnswer: enriched.userTranscript,
+              correctAnswer: targetText,
+            ),
+          );
+        }
+        unawaited(_recordSpeakingEvidence(enriched, cefrLevel: cefrLevel));
+        return enriched;
       },
     );
   }
 
-  /// Send an assessed attempt to the speaking skill score, and put the words
-  /// that came out badly on the review schedule.
-  ///
-  /// The assessment used to be shown and then discarded: a learner could
-  /// record twenty phrases and the app would know no more about their
-  /// speaking than before they started.
-  Future<void> _recordSpeakingEvidence(PronunciationScore score) async {
-    // 70 is the entity's own isNeedsWork boundary — keep the two together so
-    // "needs work" in the UI and "incorrect" in the model never disagree.
+  /// Evaluate a recognized Web Speech API transcript honestly using the backend
+  /// `/content-bank/speaking/evaluate` rubric (no fake 95/75/35 phonetic scores).
+  Future<PronunciationScore?> assessPronunciationFromTranscript({
+    required String userTranscript,
+    required String targetText,
+    String subMode = 'read_aloud',
+    String cefrLevel = 'B1',
+    String? targetIpa,
+    String? contentItemId,
+    String? sessionId,
+  }) async {
+    final cleanTarget = targetText.trim();
+    if (cleanTarget.isEmpty) return null;
+
+    _state = VoiceState.processing;
+    _errorMessage = null;
+    notifyListeners();
+
+    final score = await _evaluateAndBuildScore(
+      userTranscript: userTranscript,
+      targetText: cleanTarget,
+      subMode: subMode,
+      cefrLevel: cefrLevel,
+      targetIpa: targetIpa,
+    );
+
+    _lastPronunciationScore = score;
+    _errorMessage = null;
+    _state = VoiceState.idle;
+    notifyListeners();
+
+    if (contentItemId != null && contentItemId.isNotEmpty) {
+      unawaited(
+        _contentBank.recordEncounter(
+          contentItemId: contentItemId,
+          isCorrect: score.overallScore >= 65,
+          score: score.overallScore.toDouble(),
+          sessionId: sessionId,
+          userAnswer: score.userTranscript,
+          correctAnswer: cleanTarget,
+        ),
+      );
+    }
+    unawaited(_recordSpeakingEvidence(score, cefrLevel: cefrLevel));
+    return score;
+  }
+
+  Future<PronunciationScore> _evaluateAndBuildScore({
+    required String userTranscript,
+    required String targetText,
+    required String subMode,
+    required String cefrLevel,
+    String? targetIpa,
+  }) async {
+    final eval = await _contentBank.evaluateSpeaking(
+      promptEn: targetText,
+      transcript: userTranscript,
+      subMode: subMode,
+      cefrLevel: cefrLevel,
+      targetIpa: targetIpa,
+      hasAcousticAlignment: false,
+    );
+
+    final mappedWords = eval.wordComparison.map((entry) {
+      final status = entry['status']?.toString() ?? 'used';
+      final word = entry['word']?.toString() ?? '';
+      final spoken = entry['spoken']?.toString();
+      final isMatch = status == 'matched' || status == 'relevant';
+      final isPartial = status == 'reordered' || status == 'used';
+      final wordScore = isMatch ? 100 : (isPartial ? 70 : 0);
+      String? issue;
+      if (status == 'missing') {
+        issue = 'omission';
+      } else if (status == 'substituted') {
+        issue = spoken != null && spoken.isNotEmpty
+            ? 'STT ghi nhận "$spoken"'
+            : 'mispronunciation';
+      } else if (status == 'reordered') {
+        issue = 'Lệch vị trí trong câu';
+      }
+      return WordScore(
+        word: word,
+        score: wordScore,
+        issue: issue,
+        status: status,
+      );
+    }).toList();
+
+    final contentRound = eval.contentScore.round().clamp(0, 100);
+    final coverageRound = (eval.lexicalCoverage * 100).round().clamp(0, 100);
+    final fluencyRound = eval.fluencyScore.round().clamp(0, 100);
+
+    final feedback = eval.wordCount == 0
+        ? 'Chưa nhận diện được lời nói — vui lòng nói gần micro và thử lại.'
+        : (eval.strengths.isNotEmpty
+              ? eval.strengths.first
+              : (eval.improvements.isNotEmpty
+                    ? eval.improvements.first
+                    : eval.honestyDisclaimer));
+
+    return PronunciationScore(
+      overallScore: contentRound,
+      accuracyScore: coverageRound,
+      fluencyScore: fluencyRound,
+      completenessScore: coverageRound,
+      userTranscript: eval.transcript,
+      targetText: targetText,
+      wordScores: mappedWords,
+      feedback: feedback,
+      acousticPronunciationAvailable: eval.acousticPronunciationAvailable,
+      assessmentMode: eval.assessmentMode,
+      pronunciationScore: eval.pronunciationScore,
+      contentScore: eval.contentScore,
+      grammarScore: eval.grammarScore,
+      vocabularyScore: eval.vocabularyScore,
+      clarityScore: eval.clarityScore,
+      naturalnessScore: eval.naturalnessScore,
+      lexicalCoverage: eval.lexicalCoverage,
+      evaluationNotes: eval.evaluationNotes,
+      grammarSuggestions: eval.grammarSuggestions,
+      alternativeExpressions: eval.alternativeExpressions,
+      honestyDisclaimer: eval.honestyDisclaimer,
+    );
+  }
+
+  Future<void> _recordSpeakingEvidence(
+    PronunciationScore score, {
+    String cefrLevel = _assessmentLevel,
+  }) async {
+    if (score.overallScore <= 0) return;
     const passMark = 70;
+    final normLevel = normalizeCefrLevel(cefrLevel);
 
     final results = <ExerciseResultData>[
       ExerciseResultData(
-        exerciseType: 'pronunciation',
+        exerciseType: score.isTranscriptOnly
+            ? 'speaking_content'
+            : 'pronunciation',
         skill: SkillType.speaking,
-        difficultyLevel: _assessmentLevel,
+        difficultyLevel: normLevel,
         isCorrect: score.overallScore >= passMark,
         score: score.overallScore.toDouble(),
       ),
@@ -207,7 +367,7 @@ class VoiceProvider extends ChangeNotifier {
         ExerciseResultData(
           exerciseType: 'pronunciation_word',
           skill: SkillType.speaking,
-          difficultyLevel: _assessmentLevel,
+          difficultyLevel: normLevel,
           isCorrect: false,
           score: word.score.toDouble(),
           conceptId: conceptId,
@@ -218,9 +378,6 @@ class VoiceProvider extends ChangeNotifier {
     await skillRecorder.record(results);
   }
 
-  /// The assessment API returns no CEFR level of its own, and the practice
-  /// phrases are not levelled either, so every attempt is recorded at the
-  /// middle band rather than pretending to a precision we do not have.
   static const String _assessmentLevel = 'B1';
 
   /// Clear last result

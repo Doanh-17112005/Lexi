@@ -19,7 +19,9 @@ final class AppTactileTheme extends ThemeExtension<AppTactileTheme> {
     primary: theme.colorScheme.primary,
     onPrimary: theme.colorScheme.onPrimary,
     onSurface: theme.colorScheme.onSurface,
-    pageBackground: theme.scaffoldBackgroundColor,
+    pageBackground: theme.scaffoldBackgroundColor.a == 0
+        ? theme.colorScheme.surfaceContainer
+        : theme.scaffoldBackgroundColor,
   );
 
   final Brightness brightness;
@@ -180,15 +182,45 @@ final class AppTactileTheme extends ThemeExtension<AppTactileTheme> {
         (accent.b * 255).round().clamp(0, 255),
       );
       final hsl = HSLColor.fromColor(opaque);
-      candidates.addAll([
-        opaque,
-        hsl.withLightness((hsl.lightness - 0.15).clamp(0, 1)).toColor(),
-        hsl.withLightness((hsl.lightness + 0.15).clamp(0, 1)).toColor(),
-        hsl.withLightness((hsl.lightness - 0.30).clamp(0, 1)).toColor(),
-        hsl.withLightness((hsl.lightness + 0.30).clamp(0, 1)).toColor(),
-      ]);
+      candidates.add(opaque);
+      for (final delta in const [
+        -0.15,
+        0.15,
+        -0.22,
+        0.22,
+        -0.275,
+        0.275,
+        -0.30,
+        0.30,
+        -0.35,
+        0.35,
+        -0.40,
+        0.40,
+      ]) {
+        candidates.add(
+          hsl.withLightness((hsl.lightness + delta).clamp(0, 1)).toColor(),
+        );
+      }
+      // Fine lightness sweep as fallback for narrow contrast corridors
+      // (e.g. bright primary buttons over deep dark canvases).
+      for (var step = 5; step <= 95; step += 2) {
+        candidates.add(hsl.withLightness(step / 100.0).toColor());
+      }
     }
     candidates.addAll([onSurface, Colors.black, Colors.white]);
+    // Neutral luminance midpoint probe for narrow between-band corridors.
+    final lowLum = math.min(fill.computeLuminance(), background.computeLuminance());
+    final highLum = math.max(fill.computeLuminance(), background.computeLuminance());
+    final minBetween = 3.0 * (lowLum + 0.05) - 0.05;
+    final maxBetween = (highLum + 0.05) / 3.0 - 0.05;
+    if (minBetween <= maxBetween) {
+      final targetLum = ((minBetween + maxBetween) / 2).clamp(0.0, 1.0);
+      final srgb = targetLum <= 0.0031308
+          ? targetLum * 12.92
+          : 1.055 * math.pow(targetLum, 1.0 / 2.4) - 0.055;
+      final channel = (srgb * 255).round().clamp(0, 255);
+      candidates.add(Color.fromARGB(255, channel, channel, channel));
+    }
 
     // Satisfy 3:1, do not maximise it. Maximising made this always return the
     // extreme: on a white fill black scores 21:1 and no accent-derived colour

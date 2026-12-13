@@ -33,6 +33,7 @@ class _MistakeAssetLoader extends AssetLoader {
       'yourAnswer': 'Your answer',
       'correctAnswer': 'Correct answer',
       'explanation': 'Explanation',
+      'practiceCount': 'Practice Mistakes ({count})',
     },
   };
 }

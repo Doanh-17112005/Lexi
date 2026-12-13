@@ -1283,3 +1283,150 @@ class TestVocabularyT04ReviewIdempotencyFlow:
             item["id"] != str(user_vocab.id)
             for item in due_after.json()["items"]
         )
+
+
+class TestVocabularyMaxUpgradesSafety:
+    """Regression coverage for quick-save quarantine block & Word of Day lightweight draft skip."""
+
+    @pytest.mark.asyncio
+    async def test_quick_save_rejects_quarantined_master_item(self, auth_client):
+        client, _, _, _ = auth_client
+        mock_vocab = _make_mock_vocab_item()
+        mock_vocab.word = "blockedword"
+        mock_vocab.tags = {
+            "audit_status": "BLOCKED",
+            "publication_status": "QUARANTINED",
+        }
+        with patch(
+            "app.crud.vocabulary.vocabulary_crud.find_vocabulary_by_word",
+            new=AsyncMock(return_value=mock_vocab),
+        ):
+            response = await client.post(
+                f"{BASE}/collection/quick-save",
+                json={"word": "blockedword"},
+            )
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_word_of_day_skips_draft_hit_via_lightweight_query(self):
+        from types import SimpleNamespace
+        from app.main import app
+        from app.core.database import get_db
+
+        draft_item = _make_mock_vocab_item("00000000-0000-0000-0000-000000000051")
+        draft_item.word = "draftword"
+        draft_item.tags = {"qa_status": "NEEDS_REVIEW", "publication_status": "DRAFT"}
+
+        pub_item = _make_mock_vocab_item("00000000-0000-0000-0000-000000000052")
+        pub_item.word = "publishedword"
+        pub_item.tags = {"qa_status": "VERIFIED", "publication_status": "PUBLISHED"}
+
+        count_result = MagicMock()
+        count_result.scalar_one.return_value = 2
+        offset_result = MagicMock()
+        offset_result.scalar_one_or_none.return_value = draft_item
+        light_result = MagicMock()
+        light_result.all.return_value = [
+            SimpleNamespace(
+                id=draft_item.id,
+                word="draftword",
+                definition="Draft definition",
+                difficulty_level="A1",
+                tags=draft_item.tags,
+            ),
+            SimpleNamespace(
+                id=pub_item.id,
+                word="publishedword",
+                definition="Published definition",
+                difficulty_level="A2",
+                tags=pub_item.tags,
+            ),
+        ]
+        chosen_result = MagicMock()
+        chosen_result.scalar_one.return_value = pub_item
+
+        mock_session = MagicMock()
+        mock_session.execute = AsyncMock(
+            side_effect=[count_result, offset_result, light_result, chosen_result]
+        )
+
+        async def mock_get_db():
+            yield mock_session
+
+        app.dependency_overrides[get_db] = mock_get_db
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.get(f"{BASE}/word-of-day")
+        app.dependency_overrides.clear()
+        assert response.status_code == 200
+        assert response.json()["word"] == "publishedword"
+
+
+@pytest.mark.asyncio
+async def test_collection_mutations_invalidate_vocab_stats_cache(
+    async_client: AsyncClient,
+    auth_headers: dict,
+    db_session,
+    test_user,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from app.models.vocabulary import DifficultyLevel, PartOfSpeech, VocabularyItem
+
+    test_user.has_seeded_basic_words = True
+    db_session.add(test_user)
+    vocab = VocabularyItem(
+        word="cachecheck",
+        definition="A word used to verify stats cache invalidation.",
+        part_of_speech=PartOfSpeech.NOUN,
+        difficulty_level=DifficultyLevel.B1,
+        tags={"topic": ["general"], "qa_status": "VERIFIED", "publication_status": "PUBLISHED"},
+    )
+    db_session.add(vocab)
+    await db_session.commit()
+
+    cache_store: dict[str, object] = {}
+
+    async def fake_get_cached(key: str):
+        return cache_store.get(key)
+
+    async def fake_set_cached(key: str, value, ttl: int = 30):
+        cache_store[key] = value
+
+    async def fake_delete_cached(key: str):
+        cache_store.pop(key, None)
+
+    monkeypatch.setattr("app.routes.vocabulary.get_cached", fake_get_cached)
+    monkeypatch.setattr("app.routes.vocabulary.set_cached", fake_set_cached)
+    monkeypatch.setattr("app.routes.vocabulary.delete_cached", fake_delete_cached)
+
+    # 1. Prime vocab_stats cache (total=0)
+    stats_0 = await async_client.get(f"{BASE}/stats", headers=auth_headers)
+    assert stats_0.status_code == 200
+    assert stats_0.json()["total"] == 0
+
+    # 2. Add to collection -> must invalidate stats cache & reflect total=1, learning=1
+    add_res = await async_client.post(
+        f"{BASE}/collection?vocabulary_id={vocab.id}",
+        headers=auth_headers,
+    )
+    assert add_res.status_code == 201
+    uv_id = add_res.json()["id"]
+
+    stats_1 = await async_client.get(f"{BASE}/stats", headers=auth_headers)
+    assert stats_1.status_code == 200
+    assert stats_1.json()["total"] == 1
+    assert stats_1.json()["learning"] == 1
+    assert stats_1.json()["mastered"] == 0
+
+    # 3. PATCH manual status to mastered -> must invalidate stats cache & reflect mastered=1
+    patch_res = await async_client.patch(
+        f"{BASE}/collection/{uv_id}/status",
+        headers=auth_headers,
+        json={"status": "mastered"},
+    )
+    assert patch_res.status_code == 200
+
+    stats_2 = await async_client.get(f"{BASE}/stats", headers=auth_headers)
+    assert stats_2.status_code == 200
+    assert stats_2.json()["total"] == 1
+    assert stats_2.json()["mastered"] == 1

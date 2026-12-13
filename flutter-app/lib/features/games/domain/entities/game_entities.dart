@@ -5,6 +5,7 @@ library;
 
 // ignore: depend_on_referenced_packages
 import 'package:flutter/material.dart';
+import 'package:lexilingo_app/core/utils/vietnamese_explanation_helper.dart';
 
 // ── Game Types ────────────────────────────────────────────────────────────────
 
@@ -53,31 +54,322 @@ enum GameType {
   };
 }
 
+class GameExampleItem {
+  final String en;
+  final String vi;
+
+  const GameExampleItem({required this.en, this.vi = ''});
+
+  factory GameExampleItem.fromJson(dynamic raw) {
+    if (raw is Map) {
+      return GameExampleItem(
+        en: (raw['en'] ?? raw['example'] ?? raw['sentence'] ?? '').toString(),
+        vi: (raw['vi'] ?? raw['translation'] ?? '').toString(),
+      );
+    }
+    return GameExampleItem(en: raw?.toString() ?? '');
+  }
+
+  Map<String, dynamic> toJson() => {'en': en, 'vi': vi};
+}
+
+class GameEncounterWord {
+  final String id;
+  final String word;
+  final String? vietnameseTranslation;
+  final String? cefrLevel;
+  final String? definition;
+  final String? ipaPronunciation;
+  final bool isCorrect;
+  final bool needsReview;
+
+  const GameEncounterWord({
+    required this.id,
+    required this.word,
+    this.vietnameseTranslation,
+    this.cefrLevel,
+    this.definition,
+    this.ipaPronunciation,
+    this.isCorrect = true,
+    this.needsReview = false,
+  });
+
+  factory GameEncounterWord.fromJson(dynamic raw) {
+    if (raw is Map) {
+      return GameEncounterWord(
+        id: (raw['id'] ?? raw['word_id'] ?? raw['entry_id'] ?? '').toString(),
+        word: (raw['word'] ?? raw['text'] ?? raw['label'] ?? '').toString(),
+        vietnameseTranslation:
+            raw['vietnamese_translation'] as String? ?? raw['vi'] as String?,
+        cefrLevel: raw['cefr_level'] as String?,
+        definition: raw['definition'] as String?,
+        ipaPronunciation:
+            raw['ipa_pronunciation'] as String? ?? raw['ipa'] as String?,
+        isCorrect: raw['is_correct'] as bool? ?? true,
+        needsReview:
+            raw['needs_review'] as bool? ?? !(raw['is_correct'] as bool? ?? true),
+      );
+    }
+    final text = raw?.toString() ?? '';
+    return GameEncounterWord(id: text, word: text);
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'word': word,
+    if (vietnameseTranslation != null)
+      'vietnamese_translation': vietnameseTranslation,
+    if (cefrLevel != null) 'cefr_level': cefrLevel,
+    if (definition != null) 'definition': definition,
+    if (ipaPronunciation != null) 'ipa_pronunciation': ipaPronunciation,
+    'is_correct': isCorrect,
+    'needs_review': needsReview,
+  };
+}
+
+class GamePoolMetadata {
+  final String roundMode;
+  final String? sourceSessionId;
+  final int? eligiblePoolCount;
+  final int? unseenPoolCount;
+  final bool poolExhausted;
+  final String? poolNotice;
+  final Map<String, int> mixBreakdown;
+
+  const GamePoolMetadata({
+    this.roundMode = 'new',
+    this.sourceSessionId,
+    this.eligiblePoolCount,
+    this.unseenPoolCount,
+    this.poolExhausted = false,
+    this.poolNotice,
+    this.mixBreakdown = const {},
+  });
+
+  factory GamePoolMetadata.fromJson(Map<String, dynamic> json) {
+    final rawMix = json['mix_breakdown'];
+    final parsedMix = <String, int>{};
+    if (rawMix is Map) {
+      rawMix.forEach((key, value) {
+        if (value is num) {
+          parsedMix[key.toString()] = value.toInt();
+        }
+      });
+    }
+    return GamePoolMetadata(
+      roundMode: json['round_mode'] as String? ?? 'new',
+      sourceSessionId: json['source_session_id']?.toString(),
+      eligiblePoolCount: (json['eligible_pool_count'] as num?)?.toInt(),
+      unseenPoolCount: (json['unseen_pool_count'] as num?)?.toInt(),
+      poolExhausted: json['pool_exhausted'] as bool? ?? false,
+      poolNotice: json['pool_notice'] as String?,
+      mixBreakdown: parsedMix,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'round_mode': roundMode,
+    if (sourceSessionId != null) 'source_session_id': sourceSessionId,
+    if (eligiblePoolCount != null) 'eligible_pool_count': eligiblePoolCount,
+    if (unseenPoolCount != null) 'unseen_pool_count': unseenPoolCount,
+    'pool_exhausted': poolExhausted,
+    if (poolNotice != null) 'pool_notice': poolNotice,
+    if (mixBreakdown.isNotEmpty) 'mix_breakdown': mixBreakdown,
+  };
+}
+
 class GameExplanation {
   final String summary;
   final String rule;
   final String example;
   final Map<String, String> optionExplanations;
+  final String correctAnswer;
+  final String completeSentence;
+  final String vietnameseTranslation;
+  final String vietnameseMeaning;
+  final String grammarRule;
+  final List<String> stepByStep;
+  final String whyCorrect;
+  final Map<String, String> optionAnalysis;
+  final Map<String, String> whyOthersWrong;
+  final List<GameExampleItem> additionalExamples;
+  final List<GameExampleItem> bilingualExamples;
+  final String usageContext;
+  final List<String> alternatives;
+  final List<String> commonMistakes;
+  final List<String> relatedPatterns;
+  final String cefrNote;
+  final String reviewRecommendation;
+  final List<String> acceptedAnswers;
+  final String sourceType;
+  final String memoryTip;
+  final String ipa;
+  final String partOfSpeech;
+  final String cefrLevel;
+  final String explanationDepth;
 
   const GameExplanation({
     this.summary = '',
     this.rule = '',
     this.example = '',
     this.optionExplanations = const {},
+    this.correctAnswer = '',
+    this.completeSentence = '',
+    this.vietnameseTranslation = '',
+    this.vietnameseMeaning = '',
+    this.grammarRule = '',
+    this.stepByStep = const [],
+    this.whyCorrect = '',
+    this.optionAnalysis = const {},
+    this.whyOthersWrong = const {},
+    this.additionalExamples = const [],
+    this.bilingualExamples = const [],
+    this.usageContext = '',
+    this.alternatives = const [],
+    this.commonMistakes = const [],
+    this.relatedPatterns = const [],
+    this.cefrNote = '',
+    this.reviewRecommendation = '',
+    this.acceptedAnswers = const [],
+    this.sourceType = 'verified_authored',
+    this.memoryTip = '',
+    this.ipa = '',
+    this.partOfSpeech = '',
+    this.cefrLevel = '',
+    this.explanationDepth = '',
   });
+
+  bool get isAiGenerated => sourceType == 'ai_generated';
+
+  Map<String, String> get effectiveOptionAnalysis =>
+      optionAnalysis.isNotEmpty
+          ? optionAnalysis
+          : (optionExplanations.isNotEmpty
+              ? optionExplanations
+              : whyOthersWrong);
+
+  Map<String, String> get effectiveWhyOthersWrong {
+    if (whyOthersWrong.isNotEmpty) return whyOthersWrong;
+    final analysis = effectiveOptionAnalysis;
+    if (analysis.isEmpty) return const {};
+    final normAnswer = correctAnswer.trim().toLowerCase();
+    return Map<String, String>.fromEntries(
+      analysis.entries.where(
+        (e) => e.key.trim().toLowerCase() != normAnswer && e.value.trim().isNotEmpty,
+      ),
+    );
+  }
+
+  String get effectiveVietnameseMeaning =>
+      vietnameseMeaning.isNotEmpty ? vietnameseMeaning : vietnameseTranslation;
+
+  List<GameExampleItem> get effectiveBilingualExamples =>
+      bilingualExamples.isNotEmpty ? bilingualExamples : additionalExamples;
+
+  String get effectiveRule => grammarRule.isNotEmpty ? grammarRule : rule;
+
+  bool get hasRichDetails =>
+      effectiveRule.isNotEmpty ||
+      stepByStep.isNotEmpty ||
+      whyCorrect.isNotEmpty ||
+      effectiveOptionAnalysis.isNotEmpty ||
+      effectiveWhyOthersWrong.isNotEmpty ||
+      effectiveBilingualExamples.isNotEmpty ||
+      usageContext.isNotEmpty ||
+      alternatives.isNotEmpty ||
+      commonMistakes.isNotEmpty ||
+      relatedPatterns.isNotEmpty ||
+      memoryTip.isNotEmpty ||
+      ipa.isNotEmpty ||
+      partOfSpeech.isNotEmpty ||
+      cefrNote.isNotEmpty ||
+      reviewRecommendation.isNotEmpty ||
+      completeSentence.isNotEmpty ||
+      effectiveVietnameseMeaning.isNotEmpty;
+
+  static List<String> _parseStringList(dynamic raw) {
+    if (raw is List) {
+      return raw
+          .map((e) => e?.toString().trim() ?? '')
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      return [raw.trim()];
+    }
+    return const [];
+  }
+
+  static Map<String, String> _parseStringMap(dynamic raw) {
+    if (raw is Map) {
+      return raw.map(
+        (key, value) => MapEntry(key.toString(), value?.toString() ?? ''),
+      );
+    }
+    return const {};
+  }
 
   factory GameExplanation.fromJson(Map<String, dynamic>? json) {
     final data = json ?? const <String, dynamic>{};
-    final rawOptions = data['option_explanations'];
+    final legacyOptions = _parseStringMap(data['option_explanations']);
+    final richOptions = _parseStringMap(data['option_analysis']);
+    final wrongOnly = _parseStringMap(data['why_others_wrong']);
+    final mergedOptions = richOptions.isNotEmpty
+        ? richOptions
+        : (legacyOptions.isNotEmpty ? legacyOptions : wrongOnly);
+    final legacyRule = data['rule'] as String? ?? '';
+    final richRule = data['grammar_rule'] as String? ?? '';
+    final rawAdditional = data['additional_examples'];
+    final additionalExamples = rawAdditional is List
+        ? rawAdditional
+              .map(GameExampleItem.fromJson)
+              .where((item) => item.en.isNotEmpty || item.vi.isNotEmpty)
+              .toList()
+        : const <GameExampleItem>[];
+    final rawBilingual = data['bilingual_examples'];
+    final bilingualExamples = rawBilingual is List
+        ? rawBilingual
+              .map(GameExampleItem.fromJson)
+              .where((item) => item.en.isNotEmpty || item.vi.isNotEmpty)
+              .toList()
+        : additionalExamples;
+
+    final viTrans = (data['vietnamese_translation'] as String? ?? '').trim();
+    final viMean = (data['vietnamese_meaning'] as String? ?? '').trim();
+
     return GameExplanation(
       summary: data['summary'] as String? ?? '',
-      rule: data['rule'] as String? ?? '',
+      rule: legacyRule.isNotEmpty ? legacyRule : richRule,
       example: data['example'] as String? ?? '',
-      optionExplanations: rawOptions is Map
-          ? rawOptions.map(
-              (key, value) => MapEntry(key.toString(), value.toString()),
-            )
-          : const {},
+      optionExplanations: legacyOptions.isNotEmpty
+          ? legacyOptions
+          : mergedOptions,
+      correctAnswer: data['correct_answer'] as String? ?? '',
+      completeSentence: data['complete_sentence'] as String? ?? '',
+      vietnameseTranslation: viTrans.isNotEmpty ? viTrans : viMean,
+      vietnameseMeaning: viMean.isNotEmpty ? viMean : viTrans,
+      grammarRule: richRule,
+      stepByStep: _parseStringList(data['step_by_step']),
+      whyCorrect: data['why_correct'] as String? ?? '',
+      optionAnalysis: mergedOptions,
+      whyOthersWrong: wrongOnly,
+      additionalExamples: additionalExamples,
+      bilingualExamples: bilingualExamples,
+      usageContext: data['usage_context'] as String? ?? '',
+      alternatives: _parseStringList(data['alternatives']),
+      commonMistakes: _parseStringList(data['common_mistakes']),
+      relatedPatterns: _parseStringList(
+        data['related_patterns'] ?? data['related_vocabulary'],
+      ),
+      cefrNote: data['cefr_note'] as String? ?? '',
+      reviewRecommendation: data['review_recommendation'] as String? ?? '',
+      acceptedAnswers: _parseStringList(data['accepted_answers']),
+      sourceType: data['source_type'] as String? ?? 'verified_authored',
+      memoryTip: data['memory_tip'] as String? ?? '',
+      ipa: (data['ipa'] ?? data['ipa_pronunciation'] ?? '') as String? ?? '',
+      partOfSpeech: data['part_of_speech'] as String? ?? '',
+      cefrLevel: data['cefr_level'] as String? ?? '',
+      explanationDepth: data['explanation_depth'] as String? ?? '',
     );
   }
 
@@ -86,7 +378,164 @@ class GameExplanation {
     'rule': rule,
     'example': example,
     'option_explanations': optionExplanations,
+    if (correctAnswer.isNotEmpty) 'correct_answer': correctAnswer,
+    if (completeSentence.isNotEmpty) 'complete_sentence': completeSentence,
+    if (vietnameseTranslation.isNotEmpty)
+      'vietnamese_translation': vietnameseTranslation,
+    if (vietnameseMeaning.isNotEmpty) 'vietnamese_meaning': vietnameseMeaning,
+    if (grammarRule.isNotEmpty) 'grammar_rule': grammarRule,
+    if (stepByStep.isNotEmpty) 'step_by_step': stepByStep,
+    if (whyCorrect.isNotEmpty) 'why_correct': whyCorrect,
+    if (optionAnalysis.isNotEmpty) 'option_analysis': optionAnalysis,
+    if (whyOthersWrong.isNotEmpty) 'why_others_wrong': whyOthersWrong,
+    if (additionalExamples.isNotEmpty)
+      'additional_examples': additionalExamples.map((e) => e.toJson()).toList(),
+    if (bilingualExamples.isNotEmpty)
+      'bilingual_examples': bilingualExamples.map((e) => e.toJson()).toList(),
+    if (usageContext.isNotEmpty) 'usage_context': usageContext,
+    if (alternatives.isNotEmpty) 'alternatives': alternatives,
+    if (commonMistakes.isNotEmpty) 'common_mistakes': commonMistakes,
+    if (relatedPatterns.isNotEmpty) 'related_patterns': relatedPatterns,
+    if (cefrNote.isNotEmpty) 'cefr_note': cefrNote,
+    if (reviewRecommendation.isNotEmpty)
+      'review_recommendation': reviewRecommendation,
+    if (acceptedAnswers.isNotEmpty) 'accepted_answers': acceptedAnswers,
+    'source_type': sourceType,
+    if (memoryTip.isNotEmpty) 'memory_tip': memoryTip,
+    if (ipa.isNotEmpty) 'ipa': ipa,
+    if (partOfSpeech.isNotEmpty) 'part_of_speech': partOfSpeech,
+    if (cefrLevel.isNotEmpty) 'cefr_level': cefrLevel,
+    if (explanationDepth.isNotEmpty) 'explanation_depth': explanationDepth,
   };
+}
+
+/// Builds a full 9-point CEFR-adaptive pedagogical [GameExplanation] for lessons
+/// and quizzes when only partial metadata is present locally or offline.
+GameExplanation buildStructuredExerciseExplanation({
+  required String question,
+  required String correctAnswer,
+  String userAnswer = '',
+  bool isCorrect = false,
+  String rawExplanation = '',
+  String grammarTopic = '',
+  String grammarRuleText = '',
+  List<String> options = const [],
+  String cefrLevel = 'B1',
+  String sourceContextLabel = 'Lesson',
+}) {
+  final cleanCorrect = correctAnswer.trim();
+  final cleanRaw = rawExplanation.trim();
+  final cleanCefr = cefrLevel.trim().isEmpty ? 'B1' : cefrLevel.trim().toUpperCase();
+  final depth = (cleanCefr == 'A1' || cleanCefr == 'A2')
+      ? 'foundational'
+      : ((cleanCefr == 'C1' || cleanCefr == 'C2') ? 'advanced' : 'intermediate');
+
+  final String completed = cleanCorrect.isNotEmpty
+      ? (VietnameseExplanationHelper.buildCompleteSentence(
+              question,
+              cleanCorrect,
+            ) ??
+            question.trim())
+      : question.trim();
+  final String effectiveSentence = completed.isNotEmpty
+      ? completed
+      : (cleanCorrect.isNotEmpty ? cleanCorrect : question.trim());
+
+  final formattedVi = VietnameseExplanationHelper.formatVietnameseExplanation(
+    correctAnswer: cleanCorrect,
+    rawExplanation: cleanRaw,
+    completeSentence: effectiveSentence,
+  );
+  final resolvedSentenceVi = cleanRaw.isNotEmpty &&
+          VietnameseExplanationHelper.containsVietnamese(cleanRaw)
+      ? cleanRaw
+      : '';
+
+  final summaryText = cleanRaw.isNotEmpty
+      ? cleanRaw
+      : VietnameseExplanationHelper.buildConciseSummary(
+          isCorrect: isCorrect,
+          correctAnswer: cleanCorrect,
+          completeSentence: effectiveSentence,
+        );
+
+  final optionAnalysis = <String, String>{};
+  for (final rawOption in options) {
+    final option = rawOption.trim();
+    if (option.isEmpty) continue;
+    if (option.toLowerCase() == cleanCorrect.toLowerCase()) {
+      optionAnalysis[option] = depth == 'advanced'
+          ? 'Chính xác ($cleanCefr) — khớp cả sắc thái ngữ nghĩa, kết hợp từ và cấu trúc ngữ pháp trong câu.'
+          : 'Đúng — "$option" phù hợp với nghĩa và cấu trúc ngữ pháp của câu.';
+    } else {
+      optionAnalysis[option] = depth == 'advanced'
+          ? 'Chưa đạt ($cleanCefr) — "$option" lệch về sắc thái ngữ nghĩa, kết hợp từ hoặc yêu cầu hình thái câu.'
+          : 'Chưa đúng — "$option" không khớp thì, chủ ngữ hoặc nghĩa cần diễn đạt trong ngữ cảnh này.';
+    }
+  }
+
+  final ruleBody = grammarRuleText.trim().isNotEmpty
+      ? grammarRuleText.trim()
+      : (cleanRaw.isNotEmpty
+            ? formattedVi
+            : (grammarTopic.trim().isNotEmpty
+                  ? 'Trọng tâm "$grammarTopic" ($cleanCefr): kiểm tra vai trò từ loại, thì động từ và ngữ cảnh giao tiếp quanh "$cleanCorrect".'
+                  : (depth == 'foundational'
+                        ? 'Xác định từ khóa chủ ngữ và dấu hiệu thời gian/ngữ cảnh trước khi chốt đáp án "$cleanCorrect".'
+                        : depth == 'advanced'
+                        ? 'Ở mức $cleanCefr, chú ý sắc thái văn phong, đảo ngữ/giả định và sự kết hợp từ tự nhiên (collocation) quanh "$cleanCorrect".'
+                        : 'Liên kết cấu trúc ngữ pháp với ý nghĩa cả câu để xác nhận "$cleanCorrect" là lựa chọn tự nhiên nhất.')));
+
+  final whyCorrectText = cleanRaw.isNotEmpty
+      ? cleanRaw
+      : (depth == 'foundational'
+          ? '"$cleanCorrect" giúp câu "$effectiveSentence" đúng ngữ pháp cơ bản và dễ hiểu.'
+          : depth == 'advanced'
+              ? '"$cleanCorrect" đảm bảo tính chính xác về cấu trúc lẫn sắc thái học thuật ở trình độ $cleanCefr.'
+              : '"$cleanCorrect" hoàn chỉnh nghĩa và đúng cấu trúc câu trong ngữ cảnh "$sourceContextLabel".');
+
+  final mistakeNote = userAnswer.trim().isNotEmpty &&
+          userAnswer.trim().toLowerCase() != cleanCorrect.toLowerCase()
+      ? 'Không nhầm "$cleanCorrect" với "${userAnswer.trim()}"; luôn kiểm tra lại cả câu sau khi điền.'
+      : 'Tránh chọn vội theo nghĩa rời từng từ mà bỏ qua chủ ngữ hoặc giới từ đi kèm.';
+
+  final memoryTipText = depth == 'foundational'
+      ? 'Mẹo nhớ ($cleanCefr): Đọc to trọn câu "$effectiveSentence" 2 lần để tai quen với nhịp "$cleanCorrect".'
+      : depth == 'advanced'
+          ? 'Mẹo nhớ ($cleanCefr): Ghi nhận cụm "$cleanCorrect" kèm cấu trúc trước/sau nó để dùng lại trong bài viết & nói.'
+          : 'Mẹo nhớ ($cleanCefr): Gắn "$cleanCorrect" với từ khóa chính trong câu hỏi để nhận diện nhanh khi gặp lại.';
+
+  return GameExplanation(
+    summary: summaryText,
+    rule: grammarTopic.trim(),
+    example: effectiveSentence,
+    correctAnswer: cleanCorrect,
+    completeSentence: effectiveSentence,
+    vietnameseTranslation: resolvedSentenceVi,
+    grammarRule: ruleBody,
+    stepByStep: [
+      'Bước 1: Đọc câu hỏi và gạch chân từ khóa về nghĩa hoặc dấu hiệu ngữ pháp.',
+      'Bước 2: Đặt "$cleanCorrect" vào ngữ cảnh để kiểm tra chủ ngữ, thì và kết hợp từ.',
+      'Bước 3: Đọc lại câu hoàn chỉnh "$effectiveSentence" để xác nhận sự tự nhiên.',
+    ],
+    whyCorrect: whyCorrectText,
+    optionAnalysis: optionAnalysis,
+    additionalExamples: [
+      if (effectiveSentence.isNotEmpty)
+        GameExampleItem(
+          en: effectiveSentence,
+          vi: resolvedSentenceVi,
+        ),
+    ],
+    commonMistakes: [mistakeNote],
+    memoryTip: memoryTipText,
+    cefrLevel: cleanCefr,
+    explanationDepth: depth,
+    cefrNote:
+        'Giải thích được điều chỉnh ở mức $depth cho trình độ CEFR $cleanCefr.',
+    reviewRecommendation:
+        'Đánh dấu "Ôn lại câu này" hoặc lưu vào Sổ tay nếu bạn cần luyện lại cấu trúc "$cleanCorrect".',
+  );
 }
 
 class GameAnswerFeedback {
@@ -97,6 +546,7 @@ class GameAnswerFeedback {
   final String correctAnswer;
   final GameExplanation explanation;
   final bool alreadySubmitted;
+  final List<String> acceptedAnswers;
 
   const GameAnswerFeedback({
     required this.sessionId,
@@ -106,19 +556,26 @@ class GameAnswerFeedback {
     required this.correctAnswer,
     required this.explanation,
     this.alreadySubmitted = false,
+    this.acceptedAnswers = const [],
   });
 
   factory GameAnswerFeedback.fromJson(Map<String, dynamic> json) {
+    final explanation = GameExplanation.fromJson(
+      json['explanation'] as Map<String, dynamic>?,
+    );
+    final rawAccepted = json['accepted_answers'];
+    final accepted = rawAccepted is List
+        ? rawAccepted.map((e) => e.toString()).toList()
+        : explanation.acceptedAnswers;
     return GameAnswerFeedback(
       sessionId: json['session_id'] as String? ?? '',
       itemId: json['item_id'] as String? ?? '',
       answer: json['answer'] as String? ?? '',
       isCorrect: json['is_correct'] as bool? ?? false,
       correctAnswer: json['correct_answer'] as String? ?? '',
-      explanation: GameExplanation.fromJson(
-        json['explanation'] as Map<String, dynamic>?,
-      ),
+      explanation: explanation,
       alreadySubmitted: json['already_submitted'] as bool? ?? false,
+      acceptedAnswers: accepted,
     );
   }
 }
@@ -127,6 +584,8 @@ class GameSessionProgress {
   final String sessionId;
   final String gameType;
   final String? cefrLevel;
+  final String roundMode;
+  final String? sourceSessionId;
   final String status;
   final Map<String, dynamic> content;
   final List<GameAnswerFeedback> answers;
@@ -135,6 +594,8 @@ class GameSessionProgress {
     required this.sessionId,
     required this.gameType,
     required this.cefrLevel,
+    this.roundMode = 'new',
+    this.sourceSessionId,
     required this.status,
     required this.content,
     required this.answers,
@@ -147,6 +608,8 @@ class GameSessionProgress {
       sessionId: json['session_id'] as String? ?? '',
       gameType: json['game_type'] as String? ?? '',
       cefrLevel: json['cefr_level'] as String?,
+      roundMode: json['round_mode'] as String? ?? 'new',
+      sourceSessionId: json['source_session_id'] as String?,
       status: json['status'] as String? ?? 'in_progress',
       content: Map<String, dynamic>.from(
         json['content'] as Map? ?? const <String, dynamic>{},
@@ -377,6 +840,13 @@ class WordScrambleGame {
   final int baseXpPerWord;
   final int streakBonusThreshold;
   final List<ScrambleWord> words;
+  final String roundMode;
+  final String? sourceSessionId;
+  final int? eligiblePoolCount;
+  final int? unseenPoolCount;
+  final bool poolExhausted;
+  final String? poolNotice;
+  final Map<String, int> mixBreakdown;
 
   const WordScrambleGame({
     this.sessionId = '',
@@ -385,9 +855,27 @@ class WordScrambleGame {
     required this.baseXpPerWord,
     required this.streakBonusThreshold,
     required this.words,
+    this.roundMode = 'new',
+    this.sourceSessionId,
+    this.eligiblePoolCount,
+    this.unseenPoolCount,
+    this.poolExhausted = false,
+    this.poolNotice,
+    this.mixBreakdown = const {},
   });
 
+  GamePoolMetadata get poolMetadata => GamePoolMetadata(
+    roundMode: roundMode,
+    sourceSessionId: sourceSessionId,
+    eligiblePoolCount: eligiblePoolCount,
+    unseenPoolCount: unseenPoolCount,
+    poolExhausted: poolExhausted,
+    poolNotice: poolNotice,
+    mixBreakdown: mixBreakdown,
+  );
+
   factory WordScrambleGame.fromJson(Map<String, dynamic> json) {
+    final pool = GamePoolMetadata.fromJson(json);
     return WordScrambleGame(
       sessionId: json['session_id'] as String? ?? '',
       cefrLevel: json['cefr_level'] as String? ?? 'A2',
@@ -399,6 +887,13 @@ class WordScrambleGame {
               ?.map((w) => ScrambleWord.fromJson(w as Map<String, dynamic>))
               .toList() ??
           [],
+      roundMode: pool.roundMode,
+      sourceSessionId: pool.sourceSessionId,
+      eligiblePoolCount: pool.eligiblePoolCount,
+      unseenPoolCount: pool.unseenPoolCount,
+      poolExhausted: pool.poolExhausted,
+      poolNotice: pool.poolNotice,
+      mixBreakdown: pool.mixBreakdown,
     );
   }
 
@@ -409,6 +904,7 @@ class WordScrambleGame {
     'base_xp_per_word': baseXpPerWord,
     'streak_bonus_threshold': streakBonusThreshold,
     'words': words.map((w) => w.toJson()).toList(),
+    ...poolMetadata.toJson(),
   };
 
   WordScrambleGame copyWith({
@@ -418,6 +914,12 @@ class WordScrambleGame {
     int? baseXpPerWord,
     int? streakBonusThreshold,
     List<ScrambleWord>? words,
+    String? roundMode,
+    String? sourceSessionId,
+    int? eligiblePoolCount,
+    int? unseenPoolCount,
+    bool? poolExhausted,
+    String? poolNotice,
   }) {
     return WordScrambleGame(
       sessionId: sessionId ?? this.sessionId,
@@ -426,6 +928,12 @@ class WordScrambleGame {
       baseXpPerWord: baseXpPerWord ?? this.baseXpPerWord,
       streakBonusThreshold: streakBonusThreshold ?? this.streakBonusThreshold,
       words: words ?? this.words,
+      roundMode: roundMode ?? this.roundMode,
+      sourceSessionId: sourceSessionId ?? this.sourceSessionId,
+      eligiblePoolCount: eligiblePoolCount ?? this.eligiblePoolCount,
+      unseenPoolCount: unseenPoolCount ?? this.unseenPoolCount,
+      poolExhausted: poolExhausted ?? this.poolExhausted,
+      poolNotice: poolNotice ?? this.poolNotice,
     );
   }
 }
@@ -540,6 +1048,13 @@ class MatchingGame {
   final List<MatchingPair> pairs;
   final List<String> wordsColumn;
   final List<String> definitionsColumn;
+  final String roundMode;
+  final String? sourceSessionId;
+  final int? eligiblePoolCount;
+  final int? unseenPoolCount;
+  final bool poolExhausted;
+  final String? poolNotice;
+  final Map<String, int> mixBreakdown;
 
   const MatchingGame({
     this.sessionId = '',
@@ -551,9 +1066,27 @@ class MatchingGame {
     required this.pairs,
     required this.wordsColumn,
     required this.definitionsColumn,
+    this.roundMode = 'new',
+    this.sourceSessionId,
+    this.eligiblePoolCount,
+    this.unseenPoolCount,
+    this.poolExhausted = false,
+    this.poolNotice,
+    this.mixBreakdown = const {},
   });
 
+  GamePoolMetadata get poolMetadata => GamePoolMetadata(
+    roundMode: roundMode,
+    sourceSessionId: sourceSessionId,
+    eligiblePoolCount: eligiblePoolCount,
+    unseenPoolCount: unseenPoolCount,
+    poolExhausted: poolExhausted,
+    poolNotice: poolNotice,
+    mixBreakdown: mixBreakdown,
+  );
+
   factory MatchingGame.fromJson(Map<String, dynamic> json) {
+    final pool = GamePoolMetadata.fromJson(json);
     return MatchingGame(
       sessionId: json['session_id'] as String? ?? '',
       cefrLevel: json['cefr_level'] as String? ?? 'B1',
@@ -581,6 +1114,13 @@ class MatchingGame {
               ?.map((e) => e as String)
               .toList() ??
           [],
+      roundMode: pool.roundMode,
+      sourceSessionId: pool.sourceSessionId,
+      eligiblePoolCount: pool.eligiblePoolCount,
+      unseenPoolCount: pool.unseenPoolCount,
+      poolExhausted: pool.poolExhausted,
+      poolNotice: pool.poolNotice,
+      mixBreakdown: pool.mixBreakdown,
     );
   }
 
@@ -594,6 +1134,7 @@ class MatchingGame {
     'pairs': pairs.map((p) => p.toJson()).toList(),
     'words_column': wordsColumn,
     'definitions_column': definitionsColumn,
+    ...poolMetadata.toJson(),
   };
 
   MatchingGame copyWith({
@@ -606,6 +1147,12 @@ class MatchingGame {
     List<MatchingPair>? pairs,
     List<String>? wordsColumn,
     List<String>? definitionsColumn,
+    String? roundMode,
+    String? sourceSessionId,
+    int? eligiblePoolCount,
+    int? unseenPoolCount,
+    bool? poolExhausted,
+    String? poolNotice,
   }) {
     return MatchingGame(
       sessionId: sessionId ?? this.sessionId,
@@ -617,6 +1164,12 @@ class MatchingGame {
       pairs: pairs ?? this.pairs,
       wordsColumn: wordsColumn ?? this.wordsColumn,
       definitionsColumn: definitionsColumn ?? this.definitionsColumn,
+      roundMode: roundMode ?? this.roundMode,
+      sourceSessionId: sourceSessionId ?? this.sourceSessionId,
+      eligiblePoolCount: eligiblePoolCount ?? this.eligiblePoolCount,
+      unseenPoolCount: unseenPoolCount ?? this.unseenPoolCount,
+      poolExhausted: poolExhausted ?? this.poolExhausted,
+      poolNotice: poolNotice ?? this.poolNotice,
     );
   }
 }
@@ -725,15 +1278,40 @@ class SpellingBeeGame {
   final String cefrLevel;
   final int timerSeconds;
   final List<SpellingBeeWord> words;
+  final String roundMode;
+  final String? sourceSessionId;
+  final int? eligiblePoolCount;
+  final int? unseenPoolCount;
+  final bool poolExhausted;
+  final String? poolNotice;
+  final Map<String, int> mixBreakdown;
 
   const SpellingBeeGame({
     this.sessionId = '',
     required this.cefrLevel,
     required this.timerSeconds,
     required this.words,
+    this.roundMode = 'new',
+    this.sourceSessionId,
+    this.eligiblePoolCount,
+    this.unseenPoolCount,
+    this.poolExhausted = false,
+    this.poolNotice,
+    this.mixBreakdown = const {},
   });
 
+  GamePoolMetadata get poolMetadata => GamePoolMetadata(
+    roundMode: roundMode,
+    sourceSessionId: sourceSessionId,
+    eligiblePoolCount: eligiblePoolCount,
+    unseenPoolCount: unseenPoolCount,
+    poolExhausted: poolExhausted,
+    poolNotice: poolNotice,
+    mixBreakdown: mixBreakdown,
+  );
+
   factory SpellingBeeGame.fromJson(Map<String, dynamic> json) {
+    final pool = GamePoolMetadata.fromJson(json);
     return SpellingBeeGame(
       sessionId: json['session_id'] as String? ?? '',
       cefrLevel: json['cefr_level'] as String? ?? 'B1',
@@ -743,6 +1321,13 @@ class SpellingBeeGame {
               ?.map((w) => SpellingBeeWord.fromJson(w as Map<String, dynamic>))
               .toList() ??
           [],
+      roundMode: pool.roundMode,
+      sourceSessionId: pool.sourceSessionId,
+      eligiblePoolCount: pool.eligiblePoolCount,
+      unseenPoolCount: pool.unseenPoolCount,
+      poolExhausted: pool.poolExhausted,
+      poolNotice: pool.poolNotice,
+      mixBreakdown: pool.mixBreakdown,
     );
   }
 
@@ -751,6 +1336,7 @@ class SpellingBeeGame {
     'cefr_level': cefrLevel,
     'timer_seconds': timerSeconds,
     'words': words.map((w) => w.toJson()).toList(),
+    ...poolMetadata.toJson(),
   };
 
   SpellingBeeGame copyWith({
@@ -758,12 +1344,24 @@ class SpellingBeeGame {
     String? cefrLevel,
     int? timerSeconds,
     List<SpellingBeeWord>? words,
+    String? roundMode,
+    String? sourceSessionId,
+    int? eligiblePoolCount,
+    int? unseenPoolCount,
+    bool? poolExhausted,
+    String? poolNotice,
   }) {
     return SpellingBeeGame(
       sessionId: sessionId ?? this.sessionId,
       cefrLevel: cefrLevel ?? this.cefrLevel,
       timerSeconds: timerSeconds ?? this.timerSeconds,
       words: words ?? this.words,
+      roundMode: roundMode ?? this.roundMode,
+      sourceSessionId: sourceSessionId ?? this.sourceSessionId,
+      eligiblePoolCount: eligiblePoolCount ?? this.eligiblePoolCount,
+      unseenPoolCount: unseenPoolCount ?? this.unseenPoolCount,
+      poolExhausted: poolExhausted ?? this.poolExhausted,
+      poolNotice: poolNotice ?? this.poolNotice,
     );
   }
 }
@@ -899,6 +1497,15 @@ class HangmanGame {
   final int baseXp;
   final List<String> availableCategories;
   final String? vietnameseTranslation;
+  final String? exampleSentence;
+  final String? ipaPronunciation;
+  final String roundMode;
+  final String? sourceSessionId;
+  final int? eligiblePoolCount;
+  final int? unseenPoolCount;
+  final bool poolExhausted;
+  final String? poolNotice;
+  final Map<String, int> mixBreakdown;
 
   const HangmanGame({
     this.sessionId = '',
@@ -912,9 +1519,29 @@ class HangmanGame {
     required this.baseXp,
     this.availableCategories = const [],
     this.vietnameseTranslation,
+    this.exampleSentence,
+    this.ipaPronunciation,
+    this.roundMode = 'new',
+    this.sourceSessionId,
+    this.eligiblePoolCount,
+    this.unseenPoolCount,
+    this.poolExhausted = false,
+    this.poolNotice,
+    this.mixBreakdown = const {},
   });
 
+  GamePoolMetadata get poolMetadata => GamePoolMetadata(
+    roundMode: roundMode,
+    sourceSessionId: sourceSessionId,
+    eligiblePoolCount: eligiblePoolCount,
+    unseenPoolCount: unseenPoolCount,
+    poolExhausted: poolExhausted,
+    poolNotice: poolNotice,
+    mixBreakdown: mixBreakdown,
+  );
+
   factory HangmanGame.fromJson(Map<String, dynamic> json) {
+    final pool = GamePoolMetadata.fromJson(json);
     return HangmanGame(
       sessionId: json['session_id'] as String? ?? '',
       wordId: json['word_id'] as String? ?? '',
@@ -933,6 +1560,16 @@ class HangmanGame {
               .toList() ??
           [],
       vietnameseTranslation: json['vietnamese_translation'] as String?,
+      exampleSentence: json['example_sentence'] as String?,
+      ipaPronunciation:
+          json['ipa_pronunciation'] as String? ?? json['ipa'] as String?,
+      roundMode: pool.roundMode,
+      sourceSessionId: pool.sourceSessionId,
+      eligiblePoolCount: pool.eligiblePoolCount,
+      unseenPoolCount: pool.unseenPoolCount,
+      poolExhausted: pool.poolExhausted,
+      poolNotice: pool.poolNotice,
+      mixBreakdown: pool.mixBreakdown,
     );
   }
 
@@ -949,6 +1586,9 @@ class HangmanGame {
     'available_categories': availableCategories,
     if (vietnameseTranslation != null)
       'vietnamese_translation': vietnameseTranslation,
+    if (exampleSentence != null) 'example_sentence': exampleSentence,
+    if (ipaPronunciation != null) 'ipa_pronunciation': ipaPronunciation,
+    ...poolMetadata.toJson(),
   };
 
   HangmanGame copyWith({
@@ -963,6 +1603,14 @@ class HangmanGame {
     int? baseXp,
     List<String>? availableCategories,
     String? vietnameseTranslation,
+    String? exampleSentence,
+    String? ipaPronunciation,
+    String? roundMode,
+    String? sourceSessionId,
+    int? eligiblePoolCount,
+    int? unseenPoolCount,
+    bool? poolExhausted,
+    String? poolNotice,
   }) {
     return HangmanGame(
       sessionId: sessionId ?? this.sessionId,
@@ -977,6 +1625,14 @@ class HangmanGame {
       availableCategories: availableCategories ?? this.availableCategories,
       vietnameseTranslation:
           vietnameseTranslation ?? this.vietnameseTranslation,
+      exampleSentence: exampleSentence ?? this.exampleSentence,
+      ipaPronunciation: ipaPronunciation ?? this.ipaPronunciation,
+      roundMode: roundMode ?? this.roundMode,
+      sourceSessionId: sourceSessionId ?? this.sourceSessionId,
+      eligiblePoolCount: eligiblePoolCount ?? this.eligiblePoolCount,
+      unseenPoolCount: unseenPoolCount ?? this.unseenPoolCount,
+      poolExhausted: poolExhausted ?? this.poolExhausted,
+      poolNotice: poolNotice ?? this.poolNotice,
     );
   }
 }
@@ -990,6 +1646,7 @@ class HangmanGame {
 /// Field aliases: id (String), sentence|question, correct_answer.
 class FillBlankQuestion {
   final String id;
+  final String? questionKey;
   final String sentence;
   final List<String> options;
   final String correctAnswer;
@@ -1000,6 +1657,7 @@ class FillBlankQuestion {
 
   const FillBlankQuestion({
     required this.id,
+    this.questionKey,
     required this.sentence,
     required this.options,
     required this.correctAnswer,
@@ -1012,6 +1670,7 @@ class FillBlankQuestion {
   factory FillBlankQuestion.fromJson(Map<String, dynamic> json) {
     return FillBlankQuestion(
       id: (json['id'] ?? '').toString(),
+      questionKey: json['question_key'] as String?,
       // Accept 'sentence' (new API) or 'question' (legacy).
       sentence:
           json['sentence'] as String? ?? json['question'] as String? ?? '',
@@ -1020,11 +1679,13 @@ class FillBlankQuestion {
               ?.map((o) => o as String)
               .toList() ??
           [],
-      // Accept 'correct_answer' (new API) or derive from 'correct_index' (legacy).
+      // Accept 'correct_answer' (legacy/review API) or derive from 'correct_index'
+      // (legacy). Returns '' when omitted pre-submit to avoid leaking answers.
       correctAnswer:
           json['correct_answer'] as String? ??
           (() {
-            final idx = json['correct_index'] as int? ?? 0;
+            final idx = json['correct_index'] as int?;
+            if (idx == null) return '';
             final opts =
                 (json['options'] as List<dynamic>?)
                     ?.map((o) => o as String)
@@ -1043,6 +1704,7 @@ class FillBlankQuestion {
 
   Map<String, dynamic> toJson() => {
     'id': id,
+    if (questionKey != null) 'question_key': questionKey,
     'sentence': sentence,
     'options': options,
     'correct_answer': correctAnswer,
@@ -1054,6 +1716,7 @@ class FillBlankQuestion {
 
   FillBlankQuestion copyWith({
     String? id,
+    String? questionKey,
     String? sentence,
     List<String>? options,
     String? correctAnswer,
@@ -1064,6 +1727,7 @@ class FillBlankQuestion {
   }) {
     return FillBlankQuestion(
       id: id ?? this.id,
+      questionKey: questionKey ?? this.questionKey,
       sentence: sentence ?? this.sentence,
       options: options ?? this.options,
       correctAnswer: correctAnswer ?? this.correctAnswer,
@@ -1082,6 +1746,13 @@ class FillBlankGame {
   final int timerSecondsPerQuestion;
   final int totalXp;
   final List<FillBlankQuestion> questions;
+  final String roundMode;
+  final String? sourceSessionId;
+  final int? eligiblePoolCount;
+  final int? unseenPoolCount;
+  final bool poolExhausted;
+  final String? poolNotice;
+  final Map<String, int> mixBreakdown;
 
   const FillBlankGame({
     this.sessionId = '',
@@ -1089,9 +1760,27 @@ class FillBlankGame {
     required this.timerSecondsPerQuestion,
     required this.totalXp,
     required this.questions,
+    this.roundMode = 'new',
+    this.sourceSessionId,
+    this.eligiblePoolCount,
+    this.unseenPoolCount,
+    this.poolExhausted = false,
+    this.poolNotice,
+    this.mixBreakdown = const {},
   });
 
+  GamePoolMetadata get poolMetadata => GamePoolMetadata(
+    roundMode: roundMode,
+    sourceSessionId: sourceSessionId,
+    eligiblePoolCount: eligiblePoolCount,
+    unseenPoolCount: unseenPoolCount,
+    poolExhausted: poolExhausted,
+    poolNotice: poolNotice,
+    mixBreakdown: mixBreakdown,
+  );
+
   factory FillBlankGame.fromJson(Map<String, dynamic> json) {
+    final pool = GamePoolMetadata.fromJson(json);
     return FillBlankGame(
       sessionId: json['session_id'] as String? ?? '',
       cefrLevel: json['cefr_level'] as String? ?? 'B1',
@@ -1104,6 +1793,13 @@ class FillBlankGame {
               )
               .toList() ??
           [],
+      roundMode: pool.roundMode,
+      sourceSessionId: pool.sourceSessionId,
+      eligiblePoolCount: pool.eligiblePoolCount,
+      unseenPoolCount: pool.unseenPoolCount,
+      poolExhausted: pool.poolExhausted,
+      poolNotice: pool.poolNotice,
+      mixBreakdown: pool.mixBreakdown,
     );
   }
 
@@ -1113,6 +1809,7 @@ class FillBlankGame {
     'timer_seconds_per_question': timerSecondsPerQuestion,
     'total_xp': totalXp,
     'questions': questions.map((q) => q.toJson()).toList(),
+    ...poolMetadata.toJson(),
   };
 
   FillBlankGame copyWith({
@@ -1121,6 +1818,12 @@ class FillBlankGame {
     int? timerSecondsPerQuestion,
     int? totalXp,
     List<FillBlankQuestion>? questions,
+    String? roundMode,
+    String? sourceSessionId,
+    int? eligiblePoolCount,
+    int? unseenPoolCount,
+    bool? poolExhausted,
+    String? poolNotice,
   }) {
     return FillBlankGame(
       sessionId: sessionId ?? this.sessionId,
@@ -1129,6 +1832,12 @@ class FillBlankGame {
           timerSecondsPerQuestion ?? this.timerSecondsPerQuestion,
       totalXp: totalXp ?? this.totalXp,
       questions: questions ?? this.questions,
+      roundMode: roundMode ?? this.roundMode,
+      sourceSessionId: sourceSessionId ?? this.sourceSessionId,
+      eligiblePoolCount: eligiblePoolCount ?? this.eligiblePoolCount,
+      unseenPoolCount: unseenPoolCount ?? this.unseenPoolCount,
+      poolExhausted: poolExhausted ?? this.poolExhausted,
+      poolNotice: poolNotice ?? this.poolNotice,
     );
   }
 }
@@ -1141,6 +1850,7 @@ class FillBlankGame {
 /// See also [GrammarQuestion] for the legacy index-based variant.
 class GrammarQuizQuestion {
   final String id;
+  final String? questionKey;
   final String question;
   final List<String> options;
   final String correctAnswer;
@@ -1151,6 +1861,7 @@ class GrammarQuizQuestion {
 
   const GrammarQuizQuestion({
     required this.id,
+    this.questionKey,
     required this.question,
     required this.options,
     required this.correctAnswer,
@@ -1163,6 +1874,7 @@ class GrammarQuizQuestion {
   factory GrammarQuizQuestion.fromJson(Map<String, dynamic> json) {
     return GrammarQuizQuestion(
       id: (json['id'] ?? '').toString(),
+      questionKey: json['question_key'] as String?,
       question: json['question'] as String? ?? '',
       options:
           (json['options'] as List<dynamic>?)
@@ -1172,7 +1884,8 @@ class GrammarQuizQuestion {
       correctAnswer:
           json['correct_answer'] as String? ??
           (() {
-            final idx = json['correct_index'] as int? ?? 0;
+            final idx = json['correct_index'] as int?;
+            if (idx == null) return '';
             final opts =
                 (json['options'] as List<dynamic>?)
                     ?.map((o) => o as String)
@@ -1191,6 +1904,7 @@ class GrammarQuizQuestion {
 
   Map<String, dynamic> toJson() => {
     'id': id,
+    if (questionKey != null) 'question_key': questionKey,
     'question': question,
     'options': options,
     'correct_answer': correctAnswer,
@@ -1202,6 +1916,7 @@ class GrammarQuizQuestion {
 
   GrammarQuizQuestion copyWith({
     String? id,
+    String? questionKey,
     String? question,
     List<String>? options,
     String? correctAnswer,
@@ -1212,6 +1927,7 @@ class GrammarQuizQuestion {
   }) {
     return GrammarQuizQuestion(
       id: id ?? this.id,
+      questionKey: questionKey ?? this.questionKey,
       question: question ?? this.question,
       options: options ?? this.options,
       correctAnswer: correctAnswer ?? this.correctAnswer,
@@ -1293,6 +2009,13 @@ class GrammarQuizGame {
   final int timerSecondsPerQuestion;
   final int totalXp;
   final List<GrammarQuizQuestion> questions;
+  final String roundMode;
+  final String? sourceSessionId;
+  final int? eligiblePoolCount;
+  final int? unseenPoolCount;
+  final bool poolExhausted;
+  final String? poolNotice;
+  final Map<String, int> mixBreakdown;
 
   const GrammarQuizGame({
     this.sessionId = '',
@@ -1302,9 +2025,27 @@ class GrammarQuizGame {
     required this.timerSecondsPerQuestion,
     required this.totalXp,
     required this.questions,
+    this.roundMode = 'new',
+    this.sourceSessionId,
+    this.eligiblePoolCount,
+    this.unseenPoolCount,
+    this.poolExhausted = false,
+    this.poolNotice,
+    this.mixBreakdown = const {},
   });
 
+  GamePoolMetadata get poolMetadata => GamePoolMetadata(
+    roundMode: roundMode,
+    sourceSessionId: sourceSessionId,
+    eligiblePoolCount: eligiblePoolCount,
+    unseenPoolCount: unseenPoolCount,
+    poolExhausted: poolExhausted,
+    poolNotice: poolNotice,
+    mixBreakdown: mixBreakdown,
+  );
+
   factory GrammarQuizGame.fromJson(Map<String, dynamic> json) {
+    final pool = GamePoolMetadata.fromJson(json);
     return GrammarQuizGame(
       sessionId: json['session_id'] as String? ?? '',
       cefrLevel: json['cefr_level'] as String? ?? 'B1',
@@ -1319,6 +2060,13 @@ class GrammarQuizGame {
               )
               .toList() ??
           [],
+      roundMode: pool.roundMode,
+      sourceSessionId: pool.sourceSessionId,
+      eligiblePoolCount: pool.eligiblePoolCount,
+      unseenPoolCount: pool.unseenPoolCount,
+      poolExhausted: pool.poolExhausted,
+      poolNotice: pool.poolNotice,
+      mixBreakdown: pool.mixBreakdown,
     );
   }
 
@@ -1330,6 +2078,7 @@ class GrammarQuizGame {
     'timer_seconds_per_question': timerSecondsPerQuestion,
     'total_xp': totalXp,
     'questions': questions.map((q) => q.toJson()).toList(),
+    ...poolMetadata.toJson(),
   };
 
   GrammarQuizGame copyWith({
@@ -1340,6 +2089,12 @@ class GrammarQuizGame {
     int? timerSecondsPerQuestion,
     int? totalXp,
     List<GrammarQuizQuestion>? questions,
+    String? roundMode,
+    String? sourceSessionId,
+    int? eligiblePoolCount,
+    int? unseenPoolCount,
+    bool? poolExhausted,
+    String? poolNotice,
   }) {
     return GrammarQuizGame(
       sessionId: sessionId ?? this.sessionId,
@@ -1350,6 +2105,12 @@ class GrammarQuizGame {
           timerSecondsPerQuestion ?? this.timerSecondsPerQuestion,
       totalXp: totalXp ?? this.totalXp,
       questions: questions ?? this.questions,
+      roundMode: roundMode ?? this.roundMode,
+      sourceSessionId: sourceSessionId ?? this.sourceSessionId,
+      eligiblePoolCount: eligiblePoolCount ?? this.eligiblePoolCount,
+      unseenPoolCount: unseenPoolCount ?? this.unseenPoolCount,
+      poolExhausted: poolExhausted ?? this.poolExhausted,
+      poolNotice: poolNotice ?? this.poolNotice,
     );
   }
 }
@@ -1417,6 +2178,16 @@ class GameResult {
   final int xpEarned;
   final int durationSeconds;
   final XPAwardResult? xpResult;
+  final String? sessionId;
+  final String roundMode;
+  final int gemsEarned;
+  final String? topic;
+  final String? variant;
+  final String? difficultyTier;
+  final List<GameEncounterWord> encounteredWords;
+  final List<GameEncounterWord> reviewWords;
+  final List<String> missedWordIds;
+  final List<String> allWordIds;
 
   const GameResult({
     required this.gameType,
@@ -1427,16 +2198,42 @@ class GameResult {
     required this.xpEarned,
     required this.durationSeconds,
     this.xpResult,
+    this.sessionId,
+    this.roundMode = 'new',
+    this.gemsEarned = 0,
+    this.topic,
+    this.variant,
+    this.difficultyTier,
+    this.encounteredWords = const [],
+    this.reviewWords = const [],
+    this.missedWordIds = const [],
+    this.allWordIds = const [],
   });
 
   double get accuracy =>
       totalQuestions > 0 ? correctAnswers / totalQuestions * 100 : 0;
+
+  int get incorrectAnswers =>
+      (totalQuestions - correctAnswers).clamp(0, totalQuestions);
 
   int get stars => accuracy >= 90
       ? 3
       : accuracy >= 60
       ? 2
       : 1;
+
+  List<GameEncounterWord> get effectiveEncounteredWords =>
+      encounteredWords.isNotEmpty
+          ? encounteredWords
+          : (xpResult?.encounteredWords ?? const []);
+
+  List<GameEncounterWord> get effectiveReviewWords {
+    if (reviewWords.isNotEmpty) return reviewWords;
+    if (xpResult != null && xpResult!.reviewWords.isNotEmpty) {
+      return xpResult!.reviewWords;
+    }
+    return effectiveEncounteredWords.where((w) => w.needsReview).toList();
+  }
 
   GameResult copyWith({
     GameType? gameType,
@@ -1447,6 +2244,16 @@ class GameResult {
     int? xpEarned,
     int? durationSeconds,
     XPAwardResult? xpResult,
+    String? sessionId,
+    String? roundMode,
+    int? gemsEarned,
+    String? topic,
+    String? variant,
+    String? difficultyTier,
+    List<GameEncounterWord>? encounteredWords,
+    List<GameEncounterWord>? reviewWords,
+    List<String>? missedWordIds,
+    List<String>? allWordIds,
   }) {
     return GameResult(
       gameType: gameType ?? this.gameType,
@@ -1457,6 +2264,16 @@ class GameResult {
       xpEarned: xpEarned ?? this.xpEarned,
       durationSeconds: durationSeconds ?? this.durationSeconds,
       xpResult: xpResult ?? this.xpResult,
+      sessionId: sessionId ?? this.sessionId,
+      roundMode: roundMode ?? this.roundMode,
+      gemsEarned: gemsEarned ?? this.gemsEarned,
+      topic: topic ?? this.topic,
+      variant: variant ?? this.variant,
+      difficultyTier: difficultyTier ?? this.difficultyTier,
+      encounteredWords: encounteredWords ?? this.encounteredWords,
+      reviewWords: reviewWords ?? this.reviewWords,
+      missedWordIds: missedWordIds ?? this.missedWordIds,
+      allWordIds: allWordIds ?? this.allWordIds,
     );
   }
 }
@@ -1612,7 +2429,7 @@ class XPProfile {
   }
 }
 
-/// Result returned from POST /xp/award.
+/// Result returned from POST /xp/award or POST /games/sessions/{id}/complete.
 class XPAwardResult {
   final int xpAwarded;
   final int baseXp;
@@ -1628,6 +2445,12 @@ class XPAwardResult {
   final int currentXpInLevel;
   final int streakDays;
   final String message;
+  final int gemsAwarded;
+  final String awardStatus;
+  final String roundMode;
+  final String? sessionId;
+  final List<GameEncounterWord> encounteredWords;
+  final List<GameEncounterWord> reviewWords;
 
   const XPAwardResult({
     required this.xpAwarded,
@@ -1644,9 +2467,22 @@ class XPAwardResult {
     this.currentXpInLevel = 0,
     this.streakDays = 0,
     this.message = '',
+    this.gemsAwarded = 0,
+    this.awardStatus = 'awarded',
+    this.roundMode = 'new',
+    this.sessionId,
+    this.encounteredWords = const [],
+    this.reviewWords = const [],
   });
 
+  bool get isReplayNoReward =>
+      awardStatus == 'replay_no_reward' || roundMode == 'replay';
+
+  bool get isAlreadyAwarded => awardStatus == 'already_awarded';
+
   factory XPAwardResult.fromJson(Map<String, dynamic> json) {
+    final rawEncountered = json['encountered_words'] as List<dynamic>? ?? const [];
+    final rawReview = json['review_words'] as List<dynamic>? ?? const [];
     return XPAwardResult(
       xpAwarded: json['xp_awarded'] as int? ?? 0,
       baseXp: json['base_xp'] as int? ?? 0,
@@ -1663,6 +2499,18 @@ class XPAwardResult {
       currentXpInLevel: json['current_xp_in_level'] as int? ?? 0,
       streakDays: json['streak_days'] as int? ?? 0,
       message: json['message'] as String? ?? '',
+      gemsAwarded: (json['gems_awarded'] as num?)?.toInt() ?? 0,
+      awardStatus: json['award_status'] as String? ?? 'awarded',
+      roundMode: json['round_mode'] as String? ?? 'new',
+      sessionId: json['session_id']?.toString(),
+      encounteredWords: rawEncountered
+          .map(GameEncounterWord.fromJson)
+          .where((w) => w.word.isNotEmpty || w.id.isNotEmpty)
+          .toList(),
+      reviewWords: rawReview
+          .map(GameEncounterWord.fromJson)
+          .where((w) => w.word.isNotEmpty || w.id.isNotEmpty)
+          .toList(),
     );
   }
 
@@ -1681,6 +2529,14 @@ class XPAwardResult {
     'current_xp_in_level': currentXpInLevel,
     'streak_days': streakDays,
     'message': message,
+    'gems_awarded': gemsAwarded,
+    'award_status': awardStatus,
+    'round_mode': roundMode,
+    if (sessionId != null) 'session_id': sessionId,
+    if (encounteredWords.isNotEmpty)
+      'encountered_words': encounteredWords.map((w) => w.toJson()).toList(),
+    if (reviewWords.isNotEmpty)
+      'review_words': reviewWords.map((w) => w.toJson()).toList(),
   };
 
   XPAwardResult copyWith({
@@ -1698,6 +2554,12 @@ class XPAwardResult {
     int? currentXpInLevel,
     int? streakDays,
     String? message,
+    int? gemsAwarded,
+    String? awardStatus,
+    String? roundMode,
+    String? sessionId,
+    List<GameEncounterWord>? encounteredWords,
+    List<GameEncounterWord>? reviewWords,
   }) {
     return XPAwardResult(
       xpAwarded: xpAwarded ?? this.xpAwarded,
@@ -1714,6 +2576,12 @@ class XPAwardResult {
       currentXpInLevel: currentXpInLevel ?? this.currentXpInLevel,
       streakDays: streakDays ?? this.streakDays,
       message: message ?? this.message,
+      gemsAwarded: gemsAwarded ?? this.gemsAwarded,
+      awardStatus: awardStatus ?? this.awardStatus,
+      roundMode: roundMode ?? this.roundMode,
+      sessionId: sessionId ?? this.sessionId,
+      encounteredWords: encounteredWords ?? this.encounteredWords,
+      reviewWords: reviewWords ?? this.reviewWords,
     );
   }
 }

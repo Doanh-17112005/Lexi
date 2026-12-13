@@ -58,6 +58,25 @@ logger = logging.getLogger(__name__)
 _TAU_REUSE = _env_float("TRACECAG_PCC_TAU_REUSE", 0.25)  # τ₀: max risk for direct reuse
 _TAU_PATCH = _env_float("TRACECAG_PCC_TAU_PATCH", 0.55)  # τ₁: max risk for delta patching
 
+def _mode_cache_scope(state: Mapping[str, Any]) -> tuple[str, str, str]:
+    """Extract (requested_mode, resolved_mode, cache_scope) from state/profile.
+
+    Returns ("", "", "") when neither mode nor resolved_mode is set so legacy
+    TraceCAG pipeline callers and unit tests keep byte-identical cache keys.
+    """
+    profile = state.get("learner_profile")
+    profile_map = profile if isinstance(profile, Mapping) else {}
+    raw_mode = str(state.get("mode") or profile_map.get("mode") or "").strip().lower()
+    raw_resolved = str(
+        state.get("resolved_mode") or profile_map.get("resolved_mode") or ""
+    ).strip().lower()
+    if not raw_mode and not raw_resolved:
+        return "", "", ""
+    req_mode = raw_mode or "smart_auto"
+    res_mode = raw_resolved or (req_mode if req_mode != "smart_auto" else "tutor")
+    return req_mode, res_mode, f"{req_mode}:{res_mode}"
+
+
 def _build_fingerprint(state: TraceCAGState) -> CacheFingerprint:
     """Build a cache fingerprint from current pipeline state.
 
@@ -66,7 +85,8 @@ def _build_fingerprint(state: TraceCAGState) -> CacheFingerprint:
     and requested concept sets live in different vocabularies and ΔC in
     _compute_reuse_risk reads as max drift even for identical queries.
     """
-    return CacheFingerprint(
+    req_mode, res_mode, mode_scope = _mode_cache_scope(state)
+    fp = CacheFingerprint(
         query_norm=state.get("user_input", "").strip().lower(),
         intent=_infer_intent_pre_diagnosis(state.get("user_input", "")),
         level=state.get("learner_profile", {}).get("level", "B1"),
@@ -74,6 +94,10 @@ def _build_fingerprint(state: TraceCAGState) -> CacheFingerprint:
         root_concepts=_extract_lightweight_graph_concepts(state.get("user_input", "")),
         session_turn=len(state.get("conversation_history", [])),
     )
+    if mode_scope:
+        fp["mode"] = req_mode  # type: ignore[typeddict-unknown-key]
+        fp["resolved_mode"] = res_mode  # type: ignore[typeddict-unknown-key]
+    return fp
 
 
 def _build_admissibility_certificate(
@@ -110,6 +134,13 @@ def _build_admissibility_certificate(
     }
     required_dimensions.update(name for name, value in dependencies.items() if value not in (None, "", [], set()))
 
+    _, _, mode_scope = _mode_cache_scope(state)
+    default_policy_version = (
+        f"policy_v{_POLICY_VERSION}:{mode_scope}"
+        if mode_scope
+        else f"policy_v{_POLICY_VERSION}"
+    )
+
     return CacheAdmissibilityCertificate(
         schema_version=CERTIFICATE_SCHEMA_VERSION,
         required_dimensions=sorted(required_dimensions),
@@ -118,7 +149,7 @@ def _build_admissibility_certificate(
         level=str(fingerprint.get("level") or ""),
         native_language=str(fingerprint.get("native_language") or ""),
         profile_epoch=_hint_profile_epoch(state_hints, profile_epoch),
-        policy_version=str(state_hints.get("policy_version") or f"policy_v{_POLICY_VERSION}"),
+        policy_version=str(state_hints.get("policy_version") or default_policy_version),
         kg_version=str(state_hints.get("kg_version") or f"kg_schema_v{_GRAPH_SCHEMA_VERSION}"),
         evidence_hash=str(state_hints.get("evidence_hash") or retrieval_meta.get("evidence_hash") or ""),
         source_version=str(state_hints.get("source_version") or retrieval_meta.get("source_version") or ""),
@@ -218,6 +249,7 @@ def _build_l1_request_signature(
     profile_epoch: int,
     conversation_history: list[dict[str, Any]],
     state_hints: Mapping[str, Any] | None = None,
+    mode_scope: str = "",
 ) -> L1Request:
     hints = state_hints or {}
     # Certificates store one deterministic coarse relation path.  Compare the
@@ -234,6 +266,11 @@ def _build_l1_request_signature(
             "native_language": fingerprint.get("native_language"),
         }.items() if value not in (None, "", [], set())
     )
+    default_policy_version = (
+        f"policy_v{_POLICY_VERSION}:{mode_scope}"
+        if mode_scope
+        else f"policy_v{_POLICY_VERSION}"
+    )
     request = L1Request(
         query_norm=normalized,
         intent=intent_hint,
@@ -245,7 +282,7 @@ def _build_l1_request_signature(
         answer_target=_answer_target_hint(user_input),
         relation_hints=primary_relation,
         evidence_hash="",
-        policy_version=f"policy_v{_POLICY_VERSION}",
+        policy_version=default_policy_version,
         kg_version=f"kg_schema_v{_GRAPH_SCHEMA_VERSION}",
         source_version="",
         freshness_class="",
@@ -617,13 +654,21 @@ def _benchmark_cache_scope(state: TraceCAGState) -> str:
     return str((state.get("benchmark_metadata") or {}).get("_benchmark_mode") or "").strip().lower()
 
 
-def _build_cache_key(user_scope: "str | None", user_input: str, level: str, benchmark_scope: str = "") -> str:
+def _build_cache_key(
+    user_scope: "str | None",
+    user_input: str,
+    level: str,
+    benchmark_scope: str = "",
+    mode_scope: str = "",
+) -> str:
     """The one place a response-cache key is built. It had been open-coded in
     both the read and the write path, so a change to one silently diverged."""
     normalized = user_input.strip().lower()
     raw = f"{user_scope}||{normalized}||{level}" if user_scope else f"{normalized}||{level}"
     if benchmark_scope:
         raw = f"{raw}||{benchmark_scope}"
+    if mode_scope:
+        raw = f"{raw}||mode={mode_scope}"
     return hashlib.md5(raw.encode()).hexdigest()
 
 
@@ -707,17 +752,22 @@ def _build_graph_bucket(
     intent: str,
     profile_epoch: int,
     conversation_history: list[dict[str, Any]],
+    *,
+    mode_scope: str = "",
 ) -> str:
     """Cheap graph-aware bucket used for L1 candidate lookup."""
     concepts = _extract_lightweight_graph_concepts(user_input)
     if not concepts:
         concepts = ["token:generic"]
-    bucket_material = "|".join([
+    parts = [
         level,
         intent,
         str(profile_epoch),
         str(len(conversation_history) // 2),
-    ] + concepts[:5])
+    ]
+    if mode_scope:
+        parts.append(f"mode:{mode_scope}")
+    bucket_material = "|".join(parts + concepts[:5])
     return hashlib.md5(bucket_material.encode()).hexdigest()
 
 
@@ -727,14 +777,24 @@ def _build_l1_bucket_aliases(
     intent: str,
     profile_epoch: int,
     conversation_history: list[dict[str, Any]],
+    *,
+    mode_scope: str = "",
 ) -> list[str]:
     """Return primary and SCAR-L1 alias buckets for near-hit candidate pooling."""
-    primary = _build_graph_bucket(user_input, level, intent, profile_epoch, conversation_history)
+    primary = _build_graph_bucket(
+        user_input,
+        level,
+        intent,
+        profile_epoch,
+        conversation_history,
+        mode_scope=mode_scope,
+    )
     aliases = [primary]
     conv_bucket = str(len(conversation_history) // 2)
     entities = sorted(_extract_l1_entities(user_input))[:8]
     relations = sorted(_relation_hints(user_input))[:5]
     answer_target = _answer_target_hint(user_input)
+    mode_tag = [f"mode:{mode_scope}"] if mode_scope else []
 
     if entities or relations:
         material = "|".join([
@@ -744,7 +804,7 @@ def _build_l1_bucket_aliases(
             str(profile_epoch),
             conv_bucket,
             answer_target,
-        ] + relations + entities)
+        ] + mode_tag + relations + entities)
         aliases.append(hashlib.md5(material.encode()).hexdigest())
 
     if entities:
@@ -754,7 +814,7 @@ def _build_l1_bucket_aliases(
             str(intent),
             str(profile_epoch),
             conv_bucket,
-        ] + entities)
+        ] + mode_tag + entities)
         aliases.append(hashlib.md5(material.encode()).hexdigest())
 
     # Per-entity aliases: hashing the full entity set makes the pool brittle —
@@ -767,7 +827,7 @@ def _build_l1_bucket_aliases(
             str(level),
             str(profile_epoch),
             entity,
-        ])
+        ] + mode_tag)
         aliases.append(hashlib.md5(material.encode()).hexdigest())
 
     return list(dict.fromkeys(alias for alias in aliases if alias))
@@ -796,8 +856,17 @@ def _register_l1_bucket_aliases(
     profile_epoch: int,
     conversation_history: list[dict[str, Any]],
     cache_key: str,
+    *,
+    mode_scope: str = "",
 ) -> list[str]:
-    buckets = _build_l1_bucket_aliases(user_input, level, intent, profile_epoch, conversation_history)
+    buckets = _build_l1_bucket_aliases(
+        user_input,
+        level,
+        intent,
+        profile_epoch,
+        conversation_history,
+        mode_scope=mode_scope,
+    )
     for alias in buckets:
         _register_graph_bucket(alias, cache_key, profile_epoch=profile_epoch)
     return buckets
@@ -919,14 +988,22 @@ async def _write_cache_entry(
         logger.warning("[_write_cache_entry] Skip personalized cache: scope secret unavailable")
         return
     scoped_input = f"{user_scope}:{user_input}" if user_scope else user_input
+    _, _, mode_scope = _mode_cache_scope(state)
 
-    cache_key = _build_cache_key(user_scope, user_input, level, _benchmark_cache_scope(state))
+    cache_key = _build_cache_key(
+        user_scope,
+        user_input,
+        level,
+        _benchmark_cache_scope(state),
+        mode_scope=mode_scope,
+    )
     graph_bucket = _build_graph_bucket(
         scoped_input,
         level,
         intent_hint,
         profile_epoch,
         state.get("conversation_history", []),
+        mode_scope=mode_scope,
     )
 
     ttl = 3600 if errors else 1800
@@ -1006,6 +1083,7 @@ async def _write_cache_entry(
             profile_epoch,
             state.get("conversation_history", []),
             cache_key,
+            mode_scope=mode_scope,
         )
         logger.debug(
             f"[_write_cache_entry] L1 promote key={cache_key[:8]} "
@@ -1030,6 +1108,7 @@ async def _write_cache_entry(
                 intent_hint,
                 profile_epoch,
                 state.get("conversation_history", []),
+                mode_scope=mode_scope,
             ):
                 await _register_graph_bucket_redis(alias, cache_key, ttl)
         logger.debug(f"[_write_cache_entry] Cached key={cache_key[:8]} ttl={ttl}s")
@@ -1130,8 +1209,23 @@ async def cache_gate_node(state: TraceCAGState) -> Dict[str, Any]:
             },
         }
     scoped_input = f"{user_scope}:{user_input}" if user_scope else user_input
-    bucket = _build_graph_bucket(scoped_input, level, intent_hint, profile_epoch, conversation_history)
-    l1_buckets = _build_l1_bucket_aliases(scoped_input, level, intent_hint, profile_epoch, conversation_history)
+    req_mode, res_mode, mode_scope = _mode_cache_scope(state)
+    bucket = _build_graph_bucket(
+        scoped_input,
+        level,
+        intent_hint,
+        profile_epoch,
+        conversation_history,
+        mode_scope=mode_scope,
+    )
+    l1_buckets = _build_l1_bucket_aliases(
+        scoped_input,
+        level,
+        intent_hint,
+        profile_epoch,
+        conversation_history,
+        mode_scope=mode_scope,
+    )
 
     native_language = learner_profile.get("native_language", "Vietnamese")
     fingerprint = CacheFingerprint(
@@ -1142,6 +1236,26 @@ async def cache_gate_node(state: TraceCAGState) -> Dict[str, Any]:
         root_concepts=_extract_lightweight_graph_concepts(user_input),
         session_turn=len(conversation_history),
     )
+    if mode_scope:
+        fingerprint["mode"] = req_mode  # type: ignore[typeddict-unknown-key]
+        fingerprint["resolved_mode"] = res_mode  # type: ignore[typeddict-unknown-key]
+
+    if res_mode in {"free_chat", "roleplay", "interview"} and len(conversation_history) > 0:
+        return {
+            "cache_hit": False,
+            "cache_decision": "full",
+            "cache_layer": "none",
+            "cache_bucket": bucket,
+            "reuse_risk": 1.0,
+            "cache_fingerprint": fingerprint,
+            "path": "slow",
+            "cache_gate_meta": {
+                "pcc_passed": False,
+                "reasons": ["multi_turn_conversational_mode"],
+                "risk": 1.0,
+                "routing_latency_ms": (time.perf_counter() - routing_started) * 1000.0,
+            },
+        }
 
     benchmark_metadata = state.get("benchmark_metadata") or {}
     state_hints = benchmark_metadata.get("_tracecag_state") or {}
@@ -1226,7 +1340,13 @@ async def cache_gate_node(state: TraceCAGState) -> Dict[str, Any]:
         return _with_adaptive(merged)
 
     normalized = user_input.strip().lower()
-    cache_key = _build_cache_key(user_scope, user_input, level, _benchmark_cache_scope(state))
+    cache_key = _build_cache_key(
+        user_scope,
+        user_input,
+        level,
+        _benchmark_cache_scope(state),
+        mode_scope=mode_scope,
+    )
     l1_request = _build_l1_request_signature(
         # The user-scope HMAC belongs in cache keys/buckets only.  Feeding it
         # to semantic extractors creates a synthetic entity and makes an
@@ -1239,6 +1359,7 @@ async def cache_gate_node(state: TraceCAGState) -> Dict[str, Any]:
         profile_epoch=profile_epoch,
         conversation_history=conversation_history,
         state_hints=state_hints,
+        mode_scope=mode_scope,
     )
     best_rejection: tuple[float, tuple[str, ...]] | None = None
 

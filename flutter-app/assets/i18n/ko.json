@@ -46,7 +46,8 @@
     "dayCount": {
       "one": "{}일",
       "other": "{}일"
-    }
+    },
+    "loadMore": "더 보기"
   },
   "auth": {
     "login": "로그인",
@@ -285,7 +286,22 @@
     "recTypeVocab": "어휘",
     "recTypeVideo": "비디오",
     "recTypeNews": "뉴스",
-    "recTypeOther": "추천"
+    "recTypeOther": "추천",
+    "universeAskLexi": "Lexi에게 질문",
+    "universeBrowseCourses": "전체 코스",
+    "universeCompanionStage1": "스타라이트 스파크",
+    "universeCompanionStage2": "오르빗 탐험가",
+    "universeCompanionStage3": "네뷸라 항해사",
+    "universeCompanionStage4": "노바 멘토",
+    "universeCompanionStatus": "{xp} XP 획득 · {streak}일 연속",
+    "universeCoursesCount": "{count}개 공개 코스",
+    "universeHeroBadge": "현재 궤도",
+    "universeMistakes": "오답 노트",
+    "universeSpeakLab": "연습 랩",
+    "universeStartSubtitle": "첫 가이드 CEFR 모듈을 시작하거나 Lexi AI와 연습해 보세요.",
+    "universeStartTitle": "영어 궤도를 시작하세요",
+    "universeSubtitle": "나만의 영어 유니버스",
+    "universeSwitchTheme": "라이트/다크 모드 전환"
   },
   "course": {
     "title": "행동",
@@ -334,7 +350,36 @@
     "courseCount": {
       "one": "코스 {}개",
       "other": "코스 {}개"
-    }
+    },
+    "galaxyAchievementsCount": "{unlocked}/{total}",
+    "galaxyCourseDetails": "코스 정보",
+    "galaxyMilestoneCompletedBody": "이 월드의 모든 공개 레슨을 완료했습니다. 언제든 복습할 수 있습니다.",
+    "galaxyMilestoneProgressBody": "이 월드에서 {done}/{total}개 레슨을 완료했습니다.",
+    "galaxyMilestoneTitle": "오르빗 마일스톤 달성!",
+    "galaxyNoContentBody": "검증되어 공개된 레슨만 여기에 표시됩니다. 다른 CEFR 월드도 둘러보세요.",
+    "galaxyNoContentTitle": "이 궤도에 아직 공개된 레슨이 없습니다",
+    "galaxyPathHint": "CEFR 월드를 선택하여 실제 유닛과 레슨을 확인하세요.",
+    "galaxyResumeLesson": "이어하기",
+    "galaxyReviewLesson": "복습하기",
+    "galaxyStartLesson": "시작하기",
+    "galaxyStatusActive": "학습 중",
+    "galaxyStatusAvailable": "준비됨",
+    "galaxyStatusCompleted": "마스터함",
+    "galaxyStatusEmpty": "미개척",
+    "galaxyStatusLocked": "잠김",
+    "galaxySubtitle": "CEFR A1–C2 학습 여정",
+    "galaxyTitle": "Lexi Galaxy",
+    "galaxyUnitProgress": "{done}/{total} 완료",
+    "galaxyViewList": "목록",
+    "galaxyViewMap": "갤럭시",
+    "galaxyWorldA1Tag": "기초 및 첫 궤도",
+    "galaxyWorldA2Tag": "일상 의사소통",
+    "galaxyWorldB1Tag": "실용적인 유창함",
+    "galaxyWorldB2Tag": "전문적인 깊이",
+    "galaxyWorldC1Tag": "학술 및 IELTS",
+    "galaxyWorldC2Tag": "원어민 수준 숙달",
+    "galaxyWorldNotLinked": "{cefr}에 연결된 공개 코스가 아직 없습니다.",
+    "galaxyWorldsSummary": "{active} 활성 · {total} CEFR 월드"
   },
   "lesson": {
     "sessionTitle": "학습",
@@ -452,7 +497,13 @@
     "easyDifficulty": "쉬운",
     "perfectDifficulty": "완벽한!",
     "blackout": "정전 (0)",
-    "perfectFive": "완벽하다 (5)"
+    "perfectFive": "완벽하다 (5)",
+    "savedWordsTooltip": "북마크한 단어",
+    "freshDailyDeckTooltip": "오늘의 새 카드로 전환",
+    "statusMastered": "암기 완료",
+    "statusLearning": "학습 중",
+    "savedWordsTitle": "북마크된 어휘",
+    "savedWordsEmpty": "이 항목에는 아직 단어가 없습니다."
   },
   "voice": {
     "practiceTitle": "음성 연습",
@@ -1126,7 +1177,12 @@
     "playAgainButton": "다시 플레이",
     "backToGamesButton": "게임으로 돌아가기",
     "xpNotAwarded": "XP was not awarded. Your game result is preserved.",
-    "retryXp": "Retry XP award"
+    "retryXp": "Retry XP award",
+    "changeModeButton": "모드 전환",
+    "changeModeTitle": "모드 및 레벨 전환",
+    "playNextNewSet": "계속하기 — 새 단어 세트",
+    "replayThisRound": "이 라운드 다시 하기",
+    "reviewMistakesButton": "틀린 단어 복습"
   },
   "spellingBee": {
     "wordProgress": "단어 {current}/{total}",
@@ -1144,14 +1200,17 @@
     "abandonTitle": "Quit game?",
     "abandonBody": "XP will be based on words answered correctly so far.",
     "keepPlaying": "Keep playing",
-    "quit": "Quit"
+    "quit": "Quit",
+    "tapToListen": "눌러서 듣기"
   },
   "wordScramble": {
     "wordProgress": "{total}의 단어 {current}",
     "yourAnswerLabel": "귀하의 답변:",
     "availableLettersLabel": "사용 가능한 문자:",
     "hintButton": "힌트",
-    "skipButton": "건너뛰다"
+    "skipButton": "건너뛰다",
+    "fullDefinitionLabel": "전체 정의",
+    "hintCardLabel": "힌트"
   },
   "fillBlank": {
     "questionProgress": "질문 {current}/{total}",
@@ -1169,7 +1228,8 @@
     "hint3Label": "힌트 3",
     "hintFreeLabel": "무료",
     "hintUsedLabel": "사용된",
-    "wordRevealLabel": "단어는 다음과 같습니다: {word}"
+    "wordRevealLabel": "단어는 다음과 같습니다: {word}",
+    "answerRevealLabel": "미완료"
   },
   "grammarQuiz": {
     "questionProgress": "질문 {current}/{total}",
@@ -1419,7 +1479,13 @@
     "answerIncorrect": "오답입니다",
     "savingAnswer": "답변 저장 중...",
     "answerSaveFailed": "답변을 저장하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
-    "retrySave": "다시 저장"
+    "retrySave": "다시 저장",
+    "deepExplainButton": "자세한 해설",
+    "flaggedForReview": "복습 표시됨",
+    "moreExamplesButton": "예문 더 보기",
+    "reviewThisItem": "이 항목 복습",
+    "saveToNotebook": "노트에 저장",
+    "savedToNotebook": "저장됨"
   },
   "learning": {
     "checkAnswer": "답변 확인",
@@ -1563,7 +1629,23 @@
     "tagCrawl": "수집됨",
     "tagSociety": "사회",
     "tagSeed": "시드",
-    "tagHistory": "역사"
+    "tagHistory": "역사",
+    "addToFlashcardsBtn": "플래시카드에 추가",
+    "addedToFlashcardsShort": "플래시카드에 추가되었습니다!",
+    "sensesLabel": "세부 뜻",
+    "collocationsLabel": "연어 (Collocations)",
+    "synonymsAntonymsLabel": "유의어 및 반의어",
+    "synonymsLabel": "유의어",
+    "antonymsLabel": "반의어",
+    "commonMistakesLabel": "자주 하는 실수",
+    "memoryTipLabel": "암기 팁",
+    "wordAndDefinitionRequired": "단어와 정의를 모두 입력해 주세요.",
+    "tapToRecord": "탭하여 녹음",
+    "micPermissionRequired": "마이크 권한이 필요합니다.",
+    "recordingStartFailed": "녹음을 시작하지 못했습니다: {error}",
+    "recordingEmpty": "녹음된 오디오가 없습니다. 다시 시도해 주세요.",
+    "recordingStopFailed": "녹음을 중지하지 못했습니다: {error}",
+    "recordingPlayFailed": "녹음을 재생하지 못했습니다: {error}"
   },
   "legal": {
     "privacy_title": "개인정보 처리방침",
@@ -1727,7 +1809,8 @@
     "markReviewed": "Mark reviewed",
     "delete": "Delete",
     "deleteTitle": "Delete mistake?",
-    "deleteMessage": "This removes the item from your notebook."
+    "deleteMessage": "This removes the item from your notebook.",
+    "practiceCount": "오답 복습 ({count})"
   },
   "vocabQuiz": {
     "title": "Vocabulary Quiz",
@@ -1783,5 +1866,76 @@
       "news": "뉴스",
       "book": "도서"
     }
+  },
+  "writingDiff": {
+    "title": "AI 작문 비교 및 B2/C1 업그레이드",
+    "subtitle": "작성한 문장과 자연스러운 B2/C1 표현을 한눈에 비교하세요.",
+    "inlineMode": "인라인 비교",
+    "sideBySideMode": "나란히 보기 (원문 vs. B2/C1)",
+    "originalLabel": "작성한 원문",
+    "upgradedLabel": "{level} 업그레이드 버전",
+    "targetLevelLabel": "목표:",
+    "loading": "문장을 분석하고 더 자연스러운 표현을 찾는 중...",
+    "emptyNoIssues": "이 목표 레벨에서 이미 아주 자연스러운 문장입니다!",
+    "retry": "다시 분석",
+    "explanationsTitle": "표현별 상세 설명",
+    "saveToMistakeNotebook": "오답 노트에 저장",
+    "savedToMistakeNotebook": "오답 노트에 저장됨",
+    "saveSuccess": "오답 노트에 저장되었습니다.",
+    "saveError": "저장하지 못했습니다. 다시 시도해 주세요.",
+    "categoryVietlish": "직역 표현",
+    "categoryGrammar": "문법",
+    "categoryWordChoice": "어휘 선택",
+    "categoryCohesion": "문장 연결",
+    "tapHint": "강조된 구문을 눌러 자세한 설명을 확인하세요.",
+    "openDiffButton": "AI 작문 비교 보기",
+    "loadError": "지금은 AI 작문 비교를 생성할 수 없습니다."
+  },
+  "weeklyRecap": {
+    "bannerBadge": "주간 AI 리포트",
+    "bannerTitle": "나의 주간 리포트",
+    "bannerSubtitle": "가장 많이 성장한 스킬, 자주 틀린 Top 3 오류와 5문제 미니 퀴즈를 확인하세요.",
+    "bannerCta": "주간 리포트 보기",
+    "screenTitle": "나의 주간 리포트",
+    "periodLabel": "{week}주차 ({start} – {end})",
+    "weeklyXp": "주간 XP",
+    "streakDays": "연속 학습",
+    "wordsReviewed": "복습 단어",
+    "activeDays": "학습 일수",
+    "card1Title": "이번 주 가장 향상된 스킬",
+    "mostImprovedBadge": "최고 향상",
+    "beforeLabel": "지난주",
+    "afterLabel": "현재",
+    "deltaLabel": "변화",
+    "noHistoryYet": "기준 주차",
+    "allSkillsComparison": "6가지 스킬 비교",
+    "card2Title": "집중 해결할 Top 3 오류",
+    "mistakeCountBadge": "{count}회",
+    "sampleLabel": "최근 예문",
+    "quickTipLabel": "핵심 팁",
+    "emptyErrorsTitle": "이번 주 반복된 오류가 없습니다!",
+    "emptyErrorsSubtitle": "5문제 미니 퀴즈로 핵심 문법을 점검해 보세요.",
+    "ctaStartQuiz": "3가지 오류 잡기 (5문제 미니 퀴즈)",
+    "ctaStartPracticeQuiz": "5문제 미니 퀴즈 풀기",
+    "quizTitle": "주간 약점 공략 퀴즈",
+    "questionProgress": "문제 {current}/{total}",
+    "fillBlankHint": "영어 정답을 입력하세요...",
+    "previous": "이전",
+    "next": "다음",
+    "submitQuiz": "제출 및 채점",
+    "submitting": "채점 중...",
+    "resultTitle": "미니 퀴즈 결과",
+    "scoreLabel": "{correct}/{total}개 정답",
+    "xpEarned": "+{xp} XP 획득",
+    "mistakesResolved": "오답 노트 {count}개 반영됨",
+    "yourAnswer": "내 답변",
+    "correctAnswer": "정답",
+    "explanationLabel": "해설",
+    "ruleLabel": "핵심 규칙",
+    "backToRecap": "주간 리포트로 돌아가기",
+    "retakeQuiz": "새 5문제 풀기",
+    "loadError": "주간 리포트를 불러오지 못했습니다.",
+    "blankAnswer": "(비어 있음)",
+    "answeredCount": "답변 완료 {answered}/{total}"
   }
 }

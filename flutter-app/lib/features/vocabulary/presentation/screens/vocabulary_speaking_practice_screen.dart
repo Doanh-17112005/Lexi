@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/vocabulary/domain/entities/pronunciation_evaluation_entity.dart';
 import 'package:lexilingo_app/features/vocabulary/domain/entities/review_session_entity.dart';
 import 'package:lexilingo_app/features/vocabulary/presentation/providers/flashcard_provider.dart';
@@ -77,7 +78,7 @@ class _VocabularySpeakingPracticeScreenState
   Future<void> _startRecording() async {
     final hasPermission = await _recorder.hasPermission();
     if (!hasPermission) {
-      _showError('Microphone permission is required.');
+      _showError('vocabulary.micPermissionRequired'.tr());
       return;
     }
 
@@ -109,7 +110,9 @@ class _VocabularySpeakingPracticeScreenState
         setState(() => _recordingDuration += const Duration(seconds: 1));
       });
     } catch (e) {
-      _showError('Failed to start recording: $e');
+      _showError(
+        'vocabulary.recordingStartFailed'.tr(namedArgs: {'error': '$e'}),
+      );
     }
   }
 
@@ -123,20 +126,22 @@ class _VocabularySpeakingPracticeScreenState
       setState(() => _isRecording = false);
 
       if (path == null) {
-        _showError('No recorded audio was returned.');
+        _showError('vocabulary.recordingEmpty'.tr());
         return;
       }
 
       final audioData = await _readRecordedAudio(path);
       if (audioData == null || audioData.isEmpty) {
-        _showError('Recorded audio is empty.');
+        _showError('vocabulary.recordingEmpty'.tr());
         return;
       }
 
       setState(() => _recordedAudio = audioData);
       await _evaluateCurrentRecording(audioData);
     } catch (e) {
-      _showError('Failed to stop recording: $e');
+      _showError(
+        'vocabulary.recordingStopFailed'.tr(namedArgs: {'error': '$e'}),
+      );
     }
   }
 
@@ -208,7 +213,9 @@ class _VocabularySpeakingPracticeScreenState
       await _player.play();
       if (mounted) setState(() => _isPlayingRecording = true);
     } catch (e) {
-      _showError('Failed to play recording: $e');
+      _showError(
+        'vocabulary.recordingPlayFailed'.tr(namedArgs: {'error': '$e'}),
+      );
     }
   }
 
@@ -301,10 +308,22 @@ class _VocabularySpeakingPracticeScreenState
     return '$minutes:$seconds';
   }
 
+  static String? _formatPronunciation(String? raw) {
+    final trimmed = (raw ?? '').trim();
+    if (trimmed.isEmpty) return null;
+    final stripped = trimmed.replaceAll(RegExp(r'^/+|/+$'), '').trim();
+    if (stripped.isEmpty) return null;
+    return '/$stripped/';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final u = context.universe;
     return Scaffold(
-      backgroundColor: const Color(0xFFF7FAF7),
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : theme.scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -316,19 +335,6 @@ class _VocabularySpeakingPracticeScreenState
           'lesson.exercise.speakingTitle'.tr(),
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
-        actions: [
-          IconButton(
-            tooltip: 'common.minimize'.tr(),
-            icon: const Icon(Icons.remove),
-            onPressed: () {},
-          ),
-          IconButton(
-            tooltip: 'common.maximize'.tr(),
-            icon: const Icon(Icons.crop_square),
-            onPressed: () {},
-          ),
-          const SizedBox(width: 6),
-        ],
       ),
       body: Consumer<FlashcardProvider>(
         builder: (context, provider, child) {
@@ -384,17 +390,26 @@ class _VocabularySpeakingPracticeScreenState
           SpeakButton(
             text: card.vocabularyItem.word,
             mini: true,
-            size: 42,
+            size: 36,
             color: const Color(0xFF228B52),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           const TtsSpeedButton(),
-          const SizedBox(width: 18),
-          Text(
-            'vocabulary.itemNumber'.tr(namedArgs: {'current': '$current'}),
-            style: const TextStyle(fontWeight: FontWeight.w700),
+          const SizedBox(width: 8),
+          Flexible(
+            fit: FlexFit.loose,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'vocabulary.itemNumber'.tr(namedArgs: {'current': '$current'}),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           Expanded(
             child: ClipRRect(
               borderRadius: BorderRadius.circular(999),
@@ -406,8 +421,17 @@ class _VocabularySpeakingPracticeScreenState
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          Text('vocabulary.totalCount'.tr(namedArgs: {'total': '$total'})),
+          const SizedBox(width: 8),
+          Flexible(
+            fit: FlexFit.loose,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'vocabulary.totalCount'.tr(namedArgs: {'total': '$total'}),
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -415,27 +439,43 @@ class _VocabularySpeakingPracticeScreenState
 
   Widget _buildPracticeBody(ReviewCardEntity card) {
     final vocabulary = card.vocabularyItem;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final u = context.universe;
+    final formattedIpa = _formatPronunciation(vocabulary.pronunciation);
+    final mascotExpr = _isRecording
+        ? OtterExpression.listening
+        : (_isEvaluating ? OtterExpression.thinking : OtterExpression.encouraging);
+    final accentGreen = isDark
+        ? const Color(0xFF86EFAC)
+        : const Color(0xFF168348);
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 26, 24, 18),
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 18),
       child: Column(
         children: [
+          OtterMascotWidget(
+            expression: mascotExpr,
+            santaCostume: u.isChristmasWinter,
+            size: 56,
+          ),
+          const SizedBox(height: 12),
           Text(
             vocabulary.word,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Color(0xFF168348),
+            style: TextStyle(
+              color: u.isChristmasWinter ? u.pineGreen : accentGreen,
               fontSize: 48,
               fontWeight: FontWeight.w900,
               height: 1.05,
             ),
           ),
-          if (vocabulary.pronunciation != null) ...[
+          if (formattedIpa != null) ...[
             const SizedBox(height: 12),
             Text(
-              '/${vocabulary.pronunciation}/',
-              style: const TextStyle(
-                color: Color(0xFF6A7A70),
+              formattedIpa,
+              style: TextStyle(
+                color: theme.colorScheme.onSurfaceVariant,
                 fontSize: 22,
                 fontWeight: FontWeight.w600,
               ),
@@ -455,6 +495,8 @@ class _VocabularySpeakingPracticeScreenState
   }
 
   Widget _buildRecordControl() {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return Column(
       children: [
         GestureDetector(
@@ -464,7 +506,9 @@ class _VocabularySpeakingPracticeScreenState
             width: 112,
             height: 112,
             decoration: BoxDecoration(
-              color: _isRecording ? const Color(0xFFFFE8E8) : Colors.white,
+              color: _isRecording
+                  ? (isDark ? const Color(0xFF7F1D1D) : const Color(0xFFFFE8E8))
+                  : theme.colorScheme.surface,
               shape: BoxShape.circle,
               border: Border.all(
                 color: _isRecording
@@ -484,14 +528,16 @@ class _VocabularySpeakingPracticeScreenState
               _isRecording ? Icons.stop_rounded : Icons.mic_rounded,
               color: _isRecording
                   ? AppColors.errorBright
-                  : const Color(0xFF168348),
+                  : (isDark ? const Color(0xFF86EFAC) : const Color(0xFF168348)),
               size: 48,
             ),
           ),
         ),
         const SizedBox(height: 14),
         Text(
-          _isRecording ? _formatDuration(_recordingDuration) : 'Tap to record',
+          _isRecording
+              ? _formatDuration(_recordingDuration)
+              : 'vocabulary.tapToRecord'.tr(),
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 16),
@@ -510,7 +556,7 @@ class _VocabularySpeakingPracticeScreenState
                 decoration: BoxDecoration(
                   color: active
                       ? const Color(0xFF2EAE5B)
-                      : const Color(0xFFC9D8CE),
+                      : theme.colorScheme.outlineVariant,
                   borderRadius: BorderRadius.circular(999),
                 ),
               );
@@ -523,13 +569,16 @@ class _VocabularySpeakingPracticeScreenState
 
   Widget _buildResultPanel(FlashcardProvider provider) {
     final evaluation = _evaluation;
+    final theme = Theme.of(context);
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(22, 18, 22, 22),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Color(0xFFE1E9E3))),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        border: Border(
+          top: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -552,12 +601,14 @@ class _VocabularySpeakingPracticeScreenState
     PronunciationEvaluationEntity evaluation,
     FlashcardProvider provider,
   ) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return Column(
       children: [
         Text(
           evaluation.feedbackLabel,
-          style: const TextStyle(
-            color: Color(0xFF168348),
+          style: TextStyle(
+            color: isDark ? const Color(0xFF86EFAC) : const Color(0xFF168348),
             fontSize: 26,
             fontWeight: FontWeight.w900,
           ),
@@ -586,7 +637,7 @@ class _VocabularySpeakingPracticeScreenState
             evaluation.transcription!,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Color(0xFF617067)),
+            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
           ),
         ],
         const SizedBox(height: 18),

@@ -1,0 +1,193 @@
+@startuml
+left to right direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+
+actor "Guest" as Guest
+actor "Learner" as Learner
+actor "Admin" as Admin
+actor "Super Admin" as SuperAdmin
+actor "System Scheduler" as Scheduler
+
+Guest <|-- Learner
+Admin <|-- SuperAdmin
+
+actor "Firebase Auth và FCM" as Firebase <<External>>
+actor "Google OAuth" as GoogleOAuth <<External>>
+actor "Facebook OAuth" as FbOAuth <<External>>
+actor "Cloud LLM Providers" as CloudLLM <<External>>
+actor "External Content APIs" as ContentAPI <<External>>
+actor "SMTP Email Gateway" as SMTP <<External>>
+actor "RevenueCat Billing" as RevenueCat <<External>>
+actor "Ollama Server [Khóa]" as Ollama <<External>>
+
+rectangle "Hệ thống LexiLingo" {
+  package "1. Công khai và Xác thực" {
+    usecase "UC01: Khóa học công khai và học thử" as UC01
+    usecase "UC02: Đăng ký và xác thực Email" as UC02
+    usecase "UC03: Đăng nhập và phiên JWT" as UC03
+    usecase "UC04: Đăng nhập Google/Facebook\n[Chưa hoàn thành]" as UC04
+    usecase "UC05: Khôi phục và đổi mật khẩu" as UC05
+    usecase "UC06: Đăng nhập Admin OTP [Khóa]" as UC06
+  }
+
+  package "2. Học tập và Đánh giá" {
+    usecase "UC07: Đánh giá trình độ 6 kỹ năng" as UC07
+    usecase "UC08: Học khóa học theo Lộ trình" as UC08
+    usecase "UC09: Luyện 6 kỹ năng CEFR" as UC09
+    usecase "UC10: Luyện tập theo Khuyến nghị" as UC10
+    usecase "UC11: Thi thử IELTS 4 kỹ năng" as UC11
+    usecase "UC12: Năng lực và Sổ lỗi sai" as UC12
+    usecase "UC13: Đồng bộ ngoại tuyến\n[Chưa hoàn thành]" as UC13
+  }
+
+  package "3. Từ vựng SRS và Games" {
+    usecase "UC14: Thư viện từ và Word of the Day" as UC14
+    usecase "UC15: Bộ từ và Deck cá nhân" as UC15
+    usecase "UC16: Ôn tập SRS FSRS" as UC16
+    usecase "UC17: Luyện phát âm từ vựng" as UC17
+    usecase "UC18: Chơi 6 Mini-game" as UC18
+    usecase "UC19: Lịch sử chơi và giải thích sâu" as UC19
+  }
+
+  package "4. Trợ lý AI và Giọng nói" {
+    usecase "UC20: Chat AI Lexi Smart Auto" as UC20
+    usecase "UC21: Hội thoại theo Chủ đề/Story" as UC21
+    usecase "UC22: Quản lý phiên trò chuyện" as UC22
+    usecase "UC23: Luyện nói một chiều STT/TTS" as UC23
+    usecase "UC24: Đàm thoại Duplex Voice [Khóa]" as UC24
+    usecase "UC25: Ollama và TRACE-CAG ngoài [Khóa]" as UC25
+  }
+
+  package "5. Tài nguyên Đa phương tiện" {
+    usecase "UC26: Học qua Video YouTube" as UC26
+    usecase "UC27: Đọc Tin tức CEFR" as UC27
+    usecase "UC28: Nghe Podcast và Transcript" as UC28
+    usecase "UC29: Đọc Sách và Quiz" as UC29
+  }
+
+  package "6. Gamification, Cộng đồng và Premium" {
+    usecase "UC30: XP, Streak và Daily Challenges" as UC30
+    usecase "UC31: Thành tựu (Achievements)" as UC31
+    usecase "UC32: Cửa hàng và Ví Gems" as UC32
+    usecase "UC33: Bảng xếp hạng và Mạng xã hội" as UC33
+    usecase "UC34: Tìm bạn lân cận\n[Chưa hoàn thành]" as UC34
+    usecase "UC35: Gói Premium và Thanh toán [Khóa Web]" as UC35
+  }
+
+  package "7. Hồ sơ và Thông báo" {
+    usecase "UC36: Hồ sơ, Theme và Cài đặt" as UC36
+    usecase "UC37: Thông báo và Thiết bị" as UC37
+    usecase "UC38: Cấu hình nhắc học FSRS [Khóa]" as UC38
+  }
+
+  package "8. Quản trị (Admin)" {
+    usecase "UC39: Dashboard KPI và Analytics" as UC39
+    usecase "UC40: Quản lý Người dùng" as UC40
+    usecase "UC41: Quản lý Khóa học và Học liệu" as UC41
+    usecase "UC42: AI Content Studio và QA Bank" as UC42
+    usecase "UC43: Quản lý Thành tựu, Shop và Banner" as UC43
+    usecase "UC44: Giám sát AI, RBAC Logs và Sức khỏe" as UC44
+    usecase "UC45: Vận hành AI Agents\n[Chưa hoàn thành]" as UC45
+  }
+
+  package "9. Quản trị Cấp cao (Super Admin)" {
+    usecase "UC46: Quản trị Admin và RBAC" as UC46
+    usecase "UC47: Cấu hình AI Proxy và AI Models" as UC47
+    usecase "UC48: CSDL, Seed và Quota Reset" as UC48
+  }
+
+  package "10. Tác vụ Lập lịch Nền" {
+    usecase "UC49: Nhắc Streak, WOTD và Chiến dịch" as UC49
+    usecase "UC50: Xử lý Event, Ranking và Dọn dữ liệu" as UC50
+    usecase "UC51: Quét nhắc ôn tập FSRS [Khóa]" as UC51
+  }
+}
+
+Guest -- UC01
+Guest -- UC02
+Guest -- UC03
+Guest -- UC05
+Guest -- UC26
+Guest -- UC27
+Guest -- UC29
+
+Learner -- UC07
+Learner -- UC08
+Learner -- UC09
+Learner -- UC10
+Learner -- UC11
+Learner -- UC12
+Learner -- UC13
+Learner -- UC14
+Learner -- UC15
+Learner -- UC16
+Learner -- UC17
+Learner -- UC18
+Learner -- UC19
+Learner -- UC20
+Learner -- UC21
+Learner -- UC22
+Learner -- UC23
+Learner -- UC24
+Learner -- UC25
+Learner -- UC28
+Learner -- UC30
+Learner -- UC31
+Learner -- UC32
+Learner -- UC33
+Learner -- UC34
+Learner -- UC35
+Learner -- UC36
+Learner -- UC37
+Learner -- UC38
+
+Admin -- UC03
+Admin -- UC06
+Admin -- UC39
+Admin -- UC40
+Admin -- UC41
+Admin -- UC42
+Admin -- UC43
+Admin -- UC44
+Admin -- UC45
+
+SuperAdmin -- UC46
+SuperAdmin -- UC47
+SuperAdmin -- UC48
+
+Scheduler -- UC49
+Scheduler -- UC50
+Scheduler -- UC51
+
+UC04 .> UC03 : <<extend>>
+UC06 .> UC03 : <<extend>>
+UC08 .> UC30 : <<include>>
+UC16 .> UC30 : <<include>>
+UC18 .> UC30 : <<include>>
+
+UC02 -- SMTP
+UC05 -- SMTP
+UC06 -- SMTP
+UC04 -- GoogleOAuth
+UC04 -- FbOAuth
+UC04 -- Firebase
+UC09 -- CloudLLM
+UC11 -- CloudLLM
+UC20 -- CloudLLM
+UC21 -- CloudLLM
+UC42 -- CloudLLM
+UC45 -- CloudLLM
+UC25 -- Ollama
+UC14 -- ContentAPI
+UC26 -- ContentAPI
+UC27 -- ContentAPI
+UC28 -- ContentAPI
+UC29 -- ContentAPI
+UC35 -- RevenueCat
+UC37 -- Firebase
+UC49 -- Firebase
+UC49 -- SMTP
+@enduml

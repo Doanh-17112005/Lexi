@@ -1,0 +1,40 @@
+@startuml
+left to right direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam packageStyle rectangle
+
+actor "Learner" as Learner
+actor "Cloud LLM Providers" as CloudLLM <<External>>
+
+rectangle "Nhóm 2: Học tập Cốt lõi và Đánh giá Năng lực" {
+  usecase "UC07: Làm bài kiểm tra đánh giá trình độ 6 kỹ năng" as UC07
+  usecase "UC08: Duyệt, đăng ký khóa học và học theo Lộ trình" as UC08
+  usecase "UC09: Luyện tập 6 kỹ năng theo chuẩn CEFR A1-C2" as UC09
+  usecase "UC10: Luyện tập thích ứng hàng ngày (Today Plan)" as UC10
+  usecase "UC11: Làm bài thi thử IELTS 4 kỹ năng" as UC11
+  usecase "UC12: Theo dõi hồ sơ năng lực và Sổ lỗi sai" as UC12
+  usecase "UC13: Đồng bộ học tập ngoại tuyến và Cache\n[Chưa hoàn thành trên Web]" as UC13
+  usecase "UC30: Tích lũy XP, Streak và Daily Challenges" as UC30
+  usecase "UC31: Mở khóa Thành tựu" as UC31
+}
+
+Learner -- UC07
+Learner -- UC08
+Learner -- UC09
+Learner -- UC10
+Learner -- UC11
+Learner -- UC12
+Learner -- UC13
+
+UC08 .> UC30 : <<include>>
+UC08 .> UC31 : <<extend>>
+UC08 .> UC12 : <<extend>>\n(ghi nhận lỗi sai khi trả lời sai)
+UC09 .> UC12 : <<include>>
+UC10 .> UC09 : <<include>>
+UC11 .> UC12 : <<include>>
+
+UC09 -- CloudLLM
+UC11 -- CloudLLM
+@enduml

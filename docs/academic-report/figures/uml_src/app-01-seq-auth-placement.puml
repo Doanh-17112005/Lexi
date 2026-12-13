@@ -1,0 +1,42 @@
+@startuml
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+
+actor "Guest / Learner" as User
+participant "Flutter Web\n(:5174)" as App
+participant "Backend FastAPI\n(:8000)" as BE
+participant "PostgreSQL\n/ Redis" as DB
+participant "SMTP / Google OAuth\n/ Cloud LLM" as Ext
+
+== 1. Khám phá công khai và Học thử (UC01) ==
+User -> App : Mở trang chủ chưa đăng nhập
+App -> BE : GET /api/v1/guest/courses và /trial-pack
+BE --> App : Danh sách khóa học công khai và 3 câu học thử
+User -> App : Nộp bài học thử
+App -> BE : POST /api/v1/guest/trial-pack/grade
+BE --> App : Điểm số và gợi ý cấp độ CEFR
+
+== 2. Đăng ký, Xác thực Email và Đăng nhập (UC02–UC05) ==
+User -> App : Nhập họ tên, email, mật khẩu
+App -> BE : POST /api/v1/auth/register
+BE -> DB : Kiểm tra trùng lặp và lưu User (is_verified=false)
+BE -> Ext : Gửi liên kết xác thực qua SMTP
+User -> App : Mở liên kết /verify-email hoặc Đăng nhập Google
+App -> BE : POST /api/v1/auth/google hoặc /verify-email
+BE -> DB : Lưu RefreshToken và xác nhận tài khoản
+BE --> App : Cặp Access Token + Refresh Token JWT
+
+== 3. Kiểm tra đánh giá trình độ 6 kỹ năng (UC07) ==
+User -> App : Bắt đầu Placement Test
+App -> BE : POST /api/v1/proficiency/placement-test/start
+User -> App : Trả lời các phần và bấm Nộp bài
+App -> BE : POST /placement-test/{id}/submit
+BE -> Ext : Gửi bài Speaking/Writing tới Cloud LLM chấm điểm
+Ext --> BE : Kết quả 6 kỹ năng theo khung CEFR A1–C2
+BE -> DB : Lưu hồ sơ năng lực và cập nhật user.level
+BE --> App : Hồ sơ năng lực CEFR và lộ trình đề xuất
+@enduml

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:lexilingo_app/core/widgets/lottie_loading_widget.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/gamification/domain/entities/shop_item.dart';
 import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
 import 'package:lexilingo_app/features/games/presentation/providers/games_provider.dart';
@@ -29,7 +30,22 @@ const _grammarQuizPowerUps = [
 /// Shows grammar question with topic banner, 4 options, and step-by-step
 /// review with detailed rule and example analysis.
 class GrammarQuizScreen extends StatefulWidget {
-  const GrammarQuizScreen({super.key});
+  final String mode;
+  final String? sourceSessionId;
+  final List<String>? wordIds;
+  final String? level;
+  final String? topic;
+  final String? difficulty;
+
+  const GrammarQuizScreen({
+    super.key,
+    this.mode = 'new',
+    this.sourceSessionId,
+    this.wordIds,
+    this.level,
+    this.topic,
+    this.difficulty,
+  });
 
   @override
   State<GrammarQuizScreen> createState() => _GrammarQuizScreenState();
@@ -60,6 +76,7 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
   // Review & tracking state
   final Map<int, int> _selectedIndices = {};
   final Map<int, String> _chosenAnswers = {};
+  final Map<int, String> _resolvedCorrectAnswers = {};
   final Map<int, bool> _answerCorrectness = {};
   final Map<int, GameExplanation> _explanationDetails = {};
   final Set<int> _answeredIndices = {};
@@ -71,10 +88,70 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
       duration: const Duration(seconds: 2),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<GamesProvider>().loadGrammarQuiz().then((_) {
-        if (mounted) _loadCurrentQuestion();
-      });
+      _loadGame();
     });
+  }
+
+  Future<void> _loadGame({
+    String? overrideLevel,
+    String? overrideDifficulty,
+    String? overrideTopic,
+    String? overrideMode,
+  }) async {
+    await context.read<GamesProvider>().loadGrammarQuiz(
+      topic: overrideTopic ?? widget.topic,
+      difficulty: overrideDifficulty ?? widget.difficulty,
+      mode: overrideMode ?? widget.mode,
+      sourceSessionId: overrideMode == 'new' ? null : widget.sourceSessionId,
+      wordIds: overrideMode == 'new' ? null : widget.wordIds,
+      level: overrideLevel ?? widget.level,
+      forceNew:
+          overrideLevel != null ||
+          overrideDifficulty != null ||
+          overrideTopic != null ||
+          overrideMode != null,
+    );
+    if (mounted) _loadCurrentQuestion();
+  }
+
+  Future<void> _switchMode() async {
+    if (_isFinishing) return;
+    final provider = context.read<GamesProvider>();
+    final selection = await showGameModeSwitcherSheet(
+      context,
+      gameType: GameType.grammarQuiz,
+      currentLevel: provider.selectedLevel,
+      currentDifficulty:
+          provider.grammarQuiz?.difficultyTier ??
+          provider.selectedGrammarDifficulty,
+      currentTopic: provider.grammarQuiz?.topic ?? provider.selectedTopic,
+    );
+    if (selection == null || !mounted) return;
+    _timer?.cancel();
+    setState(() {
+      _questionIndex = 0;
+      _correctCount = 0;
+      _selectedIndex = null;
+      _answered = false;
+      _gameLoaded = false;
+      _restoredSession = false;
+      _submittedAnswers.clear();
+      _eliminatedIndices.clear();
+      _selectedIndices.clear();
+      _chosenAnswers.clear();
+      _resolvedCorrectAnswers.clear();
+      _answerCorrectness.clear();
+      _explanationDetails.clear();
+      _answeredIndices.clear();
+      _topicCorrect.clear();
+      _topicTotal.clear();
+    });
+    await _loadGame(
+      overrideLevel: selection.level,
+      overrideDifficulty: selection.difficulty,
+      overrideTopic: selection.topic,
+      overrideMode: 'new',
+    );
   }
 
   @override
@@ -112,6 +189,9 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
       _submittedAnswers[question.id] = feedback.answer;
       _chosenAnswers[index] = feedback.answer;
       _selectedIndices[index] = question.options.indexOf(feedback.answer);
+      if (feedback.correctAnswer.isNotEmpty) {
+        _resolvedCorrectAnswers[index] = feedback.correctAnswer;
+      }
       _answerCorrectness[index] = feedback.isCorrect;
       _explanationDetails[index] = feedback.explanation;
       _answeredIndices.add(index);
@@ -172,6 +252,16 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
         _handleTimeout();
         break;
       case ShopItemEntity.effectRevealHint:
+        if (q.correctAnswer.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Gợi ý 50/50 không khả dụng khi đáp án được bảo mật trên máy chủ.',
+              ),
+            ),
+          );
+          break;
+        }
         final wrongIndices = List.generate(q.options.length, (i) => i)
             .where(
               (i) =>
@@ -237,35 +327,39 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
     final provider = context.read<GamesProvider>();
     final game = provider.grammarQuiz!;
     final q = game.questions[_questionIndex];
-    var correct = q.options[index] == q.correctAnswer;
-    if (!correct && _luckyCloverActive && _random.nextDouble() < 0.3) {
-      correct = true;
-      _luckyCloverActive = false;
-    }
 
     final selectedText = q.options[index];
     _submittedAnswers[q.id] = selectedText;
     _selectedIndices[_questionIndex] = index;
     _chosenAnswers[_questionIndex] = selectedText;
-    _answerCorrectness[_questionIndex] = correct;
     _answeredIndices.add(_questionIndex);
-    if (correct) _correctCount++;
-    _recordTopic(q.topic, correct);
 
-    final explanation = q.explanationDetail.summary.isNotEmpty
-        ? q.explanationDetail
-        : GameExplanation(
-            summary: correct
-                ? (q.explanation.isNotEmpty
-                      ? q.explanation
-                      : 'grammarQuiz.correctFeedback'.tr())
-                : (q.explanation.isNotEmpty
-                      ? q.explanation
-                      : 'grammarQuiz.incorrectFeedback'.tr()),
-            rule: _formatTopic(q.topic),
-            example: q.question.replaceAll('___', q.correctAnswer),
-          );
-    _explanationDetails[_questionIndex] = explanation;
+    if (q.correctAnswer.isNotEmpty) {
+      var correct = selectedText == q.correctAnswer;
+      if (!correct && _luckyCloverActive && _random.nextDouble() < 0.3) {
+        correct = true;
+        _luckyCloverActive = false;
+      }
+      _resolvedCorrectAnswers[_questionIndex] = q.correctAnswer;
+      _answerCorrectness[_questionIndex] = correct;
+      if (correct) _correctCount++;
+      _recordTopic(q.topic, correct);
+
+      final explanation = q.explanationDetail.summary.isNotEmpty
+          ? q.explanationDetail
+          : GameExplanation(
+              summary: correct
+                  ? (q.explanation.isNotEmpty
+                        ? q.explanation
+                        : 'grammarQuiz.correctFeedback'.tr())
+                  : (q.explanation.isNotEmpty
+                        ? q.explanation
+                        : 'grammarQuiz.incorrectFeedback'.tr()),
+              rule: _formatTopic(q.topic),
+              example: q.question.replaceAll('___', q.correctAnswer),
+            );
+      _explanationDetails[_questionIndex] = explanation;
+    }
 
     setState(() {
       _selectedIndex = index;
@@ -292,17 +386,26 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
       answer: answer,
     );
     if (!mounted) return;
+    final game = context.read<GamesProvider>().grammarQuiz;
     setState(() {
       _isSavingAnswer = false;
       if (feedback == null) {
         _answerSaveError = 'save_failed';
         return;
       }
-      final wasCorrect = _answerCorrectness[questionIndex] ?? false;
-      if (wasCorrect != feedback.isCorrect) {
+      final prevCorrect = _answerCorrectness[questionIndex];
+      if (prevCorrect == null) {
+        if (feedback.isCorrect) _correctCount++;
+        if (game != null && questionIndex < game.questions.length) {
+          _recordTopic(game.questions[questionIndex].topic, feedback.isCorrect);
+        }
+      } else if (prevCorrect != feedback.isCorrect) {
         _correctCount += feedback.isCorrect ? 1 : -1;
       }
       _answerCorrectness[questionIndex] = feedback.isCorrect;
+      if (feedback.correctAnswer.isNotEmpty) {
+        _resolvedCorrectAnswers[questionIndex] = feedback.correctAnswer;
+      }
       _explanationDetails[questionIndex] = feedback.explanation;
       _answerSaveError = null;
     });
@@ -407,21 +510,93 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
       ],
     );
     if (!mounted) return;
+    final encountered = <GameEncounterWord>[];
+    final reviewList = <GameEncounterWord>[];
+    final missedIds = <String>[];
+    for (var i = 0; i < game.questions.length; i++) {
+      final q = game.questions[i];
+      final ok = _answerCorrectness[i] ?? false;
+      final flagged = provider.isFlaggedForReview(q.id);
+      final needsReview = !ok || flagged;
+      final effectiveCorrect =
+          _resolvedCorrectAnswers[i] ?? q.correctAnswer;
+      final item = GameEncounterWord(
+        id: q.id,
+        word: effectiveCorrect.isNotEmpty ? effectiveCorrect : q.question,
+        definition: q.question,
+        cefrLevel: q.cefrLevel,
+        isCorrect: ok,
+        needsReview: needsReview,
+      );
+      encountered.add(item);
+      if (needsReview) {
+        reviewList.add(item);
+        if (q.id.isNotEmpty) missedIds.add(q.id);
+      }
+    }
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
         builder: (_) => GameResultScreen(
           result: GameResult(
             gameType: GameType.grammarQuiz,
-            cefrLevel: provider.selectedLevel,
+            cefrLevel: game.cefrLevel,
             score: _correctCount * _scoreMultiplier,
             totalQuestions: game.questions.length,
             correctAnswers: _correctCount,
             xpEarned: xpResult?.xpAwarded ?? 0,
+            gemsEarned: xpResult?.gemsAwarded ?? 0,
             durationSeconds: 0,
             xpResult: xpResult,
+            sessionId: game.sessionId,
+            roundMode: xpResult?.roundMode ?? game.roundMode,
+            topic: widget.topic ?? game.topic,
+            difficultyTier: game.difficultyTier,
+            encounteredWords:
+                (xpResult?.encounteredWords.isNotEmpty ?? false)
+                    ? xpResult!.encounteredWords
+                    : encountered,
+            reviewWords:
+                (xpResult?.reviewWords.isNotEmpty ?? false)
+                    ? xpResult!.reviewWords
+                    : reviewList,
+            missedWordIds: missedIds,
+            allWordIds: game.questions
+                .map((q) => (q.questionKey != null && q.questionKey!.isNotEmpty)
+                    ? q.questionKey!
+                    : q.id)
+                .where((id) => id.isNotEmpty)
+                .toList(),
           ),
           xpResult: xpResult,
+          screenBuilder: (
+            gameType, {
+            mode = 'new',
+            sourceSessionId,
+            wordIds,
+            level,
+            topic,
+            variant,
+            difficulty,
+          }) =>
+              GameResultScreen.buildGameScreen(
+                gameType,
+                mode: mode,
+                sourceSessionId: sourceSessionId,
+                wordIds: wordIds,
+                level: level,
+                topic: topic,
+                variant: variant,
+                difficulty: difficulty,
+              ) ??
+              GrammarQuizScreen(
+                mode: mode,
+                sourceSessionId: sourceSessionId,
+                wordIds: wordIds,
+                level: level,
+                topic: topic,
+                difficulty: difficulty,
+              ),
         ),
       ),
     );
@@ -455,19 +630,13 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
           if (provider.error != null) {
             return GameLoadState(
               message: 'games.loadFailed'.tr(),
-              onRetry: () async {
-                await provider.loadGrammarQuiz();
-                if (mounted) _loadCurrentQuestion();
-              },
+              onRetry: _loadGame,
             );
           }
           if (game == null || game.questions.isEmpty) {
             return GameLoadState(
               message: 'games.emptyGame'.tr(),
-              onRetry: () async {
-                await provider.loadGrammarQuiz();
-                if (mounted) _loadCurrentQuestion();
-              },
+              onRetry: _loadGame,
             );
           }
           if (!_gameLoaded) {
@@ -478,6 +647,8 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
           final q = game.questions[_questionIndex];
           final isQuestionAnswered = _answeredIndices.contains(_questionIndex);
           final savedSelectedIndex = _selectedIndices[_questionIndex];
+          final effectiveCorrect =
+              _resolvedCorrectAnswers[_questionIndex] ?? q.correctAnswer;
           final explanation =
               _explanationDetails[_questionIndex] ??
               (q.explanationDetail.summary.isNotEmpty
@@ -485,26 +656,50 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
                   : GameExplanation(
                       summary: q.explanation,
                       rule: _formatTopic(q.topic),
-                      example: q.question.replaceAll('___', q.correctAnswer),
+                      example: effectiveCorrect.isNotEmpty
+                          ? q.question.replaceAll('___', effectiveCorrect)
+                          : '',
                     ));
 
-          return Scaffold(
+          final u = context.universe;
+          final isWinter = u.isChristmasWinter;
+          return ChristmasGameArenaWrapper(
+            child: Scaffold(
+            backgroundColor: isWinter ? Colors.transparent : null,
             appBar: AppBar(
-              backgroundColor: Theme.of(context).colorScheme.surface,
+              backgroundColor: isWinter
+                  ? u.headerGlassSurface
+                  : Theme.of(context).colorScheme.surface,
               elevation: 0,
-              title: Text(
-                'grammarQuiz.questionProgress'.tr(
-                  namedArgs: {
-                    'current': '${_questionIndex + 1}',
-                    'total': '${game.questions.length}',
-                  },
-                ),
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
+              title: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isWinter) ...[
+                    Icon(Icons.ac_unit_rounded, size: 16, color: u.teal),
+                    const SizedBox(width: 6),
+                  ],
+                  Text(
+                    'grammarQuiz.questionProgress'.tr(
+                      namedArgs: {
+                        'current': '${_questionIndex + 1}',
+                        'total': '${game.questions.length}',
+                      },
+                    ),
+                    style: TextStyle(
+                      color: isWinter
+                          ? u.textPrimary
+                          : Theme.of(context).colorScheme.onSurface,
+                    ),
+                  ),
+                ],
               ),
               centerTitle: true,
               actions: [
+                IconButton(
+                  icon: const Icon(Icons.tune_rounded),
+                  tooltip: 'Đổi chế độ',
+                  onPressed: _switchMode,
+                ),
                 if (!isQuestionAnswered)
                   Padding(
                     padding: const EdgeInsets.only(right: 16),
@@ -558,13 +753,14 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
                                   _submittedAnswers.clear();
                                   _selectedIndices.clear();
                                   _chosenAnswers.clear();
+                                  _resolvedCorrectAnswers.clear();
                                   _answerCorrectness.clear();
                                   _explanationDetails.clear();
                                   _answeredIndices.clear();
-                                  await provider.loadGrammarQuiz(
-                                    difficulty: entry.$1,
+                                  await _loadGame(
+                                    overrideDifficulty: entry.$1,
+                                    overrideMode: 'new',
                                   );
-                                  if (mounted) _loadCurrentQuestion();
                                 },
                               ),
                             ),
@@ -605,6 +801,10 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            GamePoolNoticeBanner(
+                              poolMeta: game.poolMetadata,
+                              onSwitchMode: _switchMode,
+                            ),
                             // Topic badge
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -665,8 +865,9 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
                               ).colorScheme.onSurface;
                               IconData? icon;
 
-                              if (isQuestionAnswered) {
-                                if (q.options[i] == q.correctAnswer) {
+                              if (isQuestionAnswered &&
+                                  effectiveCorrect.isNotEmpty) {
+                                if (q.options[i] == effectiveCorrect) {
                                   bg = AppColors.greenSuccess.withValues(
                                     alpha: 0.12,
                                   );
@@ -679,6 +880,11 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
                                   text = AppColors.errorBright;
                                   icon = Icons.cancel_outlined;
                                 }
+                              } else if (isQuestionAnswered &&
+                                  i == savedSelectedIndex) {
+                                bg = AppColors.primary.withValues(alpha: 0.12);
+                                border = AppColors.primary;
+                                text = AppColors.primary;
                               } else if (_selectedIndex == i) {
                                 bg = AppColors.primary.withValues(alpha: 0.1);
                                 border = AppColors.primary;
@@ -736,19 +942,60 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
                             // Detailed explanation card
                             if (isQuestionAnswered) ...[
                               const SizedBox(height: 12),
-                              GameAnswerExplanationCard(
-                                isCorrect:
-                                    _answerCorrectness[_questionIndex] ?? false,
-                                selectedAnswer:
-                                    _chosenAnswers[_questionIndex] ?? '',
-                                correctAnswer: q.correctAnswer,
-                                explanation: explanation,
-                                fallbackRule: _formatTopic(q.topic),
-                                fallbackExample: q.question.replaceAll(
-                                  '___',
-                                  q.correctAnswer,
+                              if (_answerCorrectness.containsKey(
+                                _questionIndex,
+                              ))
+                                GameAnswerExplanationCard(
+                                  isCorrect:
+                                      _answerCorrectness[_questionIndex] ??
+                                      false,
+                                  selectedAnswer:
+                                      _chosenAnswers[_questionIndex] ?? '',
+                                  correctAnswer: effectiveCorrect,
+                                  explanation: explanation,
+                                  fallbackRule: _formatTopic(q.topic),
+                                  fallbackExample: effectiveCorrect.isNotEmpty
+                                      ? q.question.replaceAll(
+                                          '___',
+                                          effectiveCorrect,
+                                        )
+                                      : '',
+                                  questionPrompt: q.question,
+                                  isSavedToNotebook: provider.isSavedInNotebook(
+                                    q.id,
+                                  ),
+                                  isFlaggedForReview: provider
+                                      .isFlaggedForReview(q.id),
+                                  onSaveToNotebook: () {
+                                    provider.saveToNotebook(
+                                      itemId: q.id,
+                                      gameType: GameType.grammarQuiz,
+                                      question: q.question,
+                                      selectedAnswer:
+                                          _chosenAnswers[_questionIndex] ?? '',
+                                      correctAnswer: effectiveCorrect,
+                                      explanation:
+                                          explanation.summary.isNotEmpty
+                                          ? explanation.summary
+                                          : q.explanation,
+                                      skill: q.topic.isNotEmpty
+                                          ? q.topic
+                                          : 'grammar',
+                                    );
+                                  },
+                                  onToggleReviewFlag: () {
+                                    provider.toggleReviewFlag(q.id);
+                                  },
+                                )
+                              else if (_isSavingAnswer)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                  child: Center(
+                                    child: Text(
+                                      'Đang chấm đáp án & tạo giải thích chi tiết...',
+                                    ),
+                                  ),
                                 ),
-                              ),
                               GameAnswerSaveStatus(
                                 isSaving: _isSavingAnswer,
                                 error: _answerSaveError,
@@ -797,6 +1044,7 @@ class _GrammarQuizScreenState extends State<GrammarQuizScreen> {
                 ),
               ],
             ),
+          ),
           );
         },
       ),

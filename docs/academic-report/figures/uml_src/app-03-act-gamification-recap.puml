@@ -1,0 +1,39 @@
+@startuml
+skinparam dpi 220
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+
+|Học viên (Learner)|
+start
+:Hoàn thành hoạt động học, FSRS hoặc Mini-game;
+
+|Backend Gamification (:8000)|
+:Kiểm tra idempotency chống cộng trùng phiên;
+:Cộng XP (xét XP Boost đang bật) và cập nhật Streak;
+if (Đủ điều kiện mở Thành tựu?) then (Có)
+  :Ghi UserAchievement và cộng thưởng Gems vào UserWallet;
+else (Không)
+endif
+:Cập nhật điểm vào Bảng xếp hạng tuần League;
+
+|Học viên (Cửa hàng và Báo cáo tuần)|
+if (Thao tác tiếp theo?) then (Mua vật phẩm Shop)
+  :Gửi POST /gamification/shop/purchase (Gems >= 0);
+  :Trừ Gems, thêm vào Inventory và kích hoạt Streak Freeze / Boost;
+else (Mở Báo cáo tuần Weekly AI Recap)
+  |Backend Weekly Recap & AI (:8000 / :8001)|
+  :Đọc GET /api/v1/progress/weekly-recap;
+  :Đối chiếu Radar 6 kỹ năng tuần này với snapshot tuần trước;
+  :Tổng hợp Top 3 lỗi hay mắc nhất từ Sổ lỗi sai;
+  if (Học viên chọn làm Mini-Quiz 5 câu?) then (Có)
+    :Sinh đúng 5 câu từ Content Bank / AI Service;
+    :Nộp qua /quick-quiz/submit, hiện giải thích tiếng Việt;
+    :Cộng XP chuẩn chống trùng và hạ ưu tiên lỗi đã khắc phục;
+  else (Chỉ xem tóm tắt)
+  endif
+endif
+stop
+@enduml

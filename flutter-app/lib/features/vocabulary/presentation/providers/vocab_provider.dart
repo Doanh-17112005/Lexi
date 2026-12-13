@@ -11,6 +11,40 @@ import 'package:lexilingo_app/features/vocabulary/domain/entities/vocab_word.dar
 import 'package:lexilingo_app/features/vocabulary/domain/usecases/add_word_usecase.dart';
 import 'package:lexilingo_app/features/vocabulary/domain/usecases/get_words_usecase.dart';
 
+enum VocabCollectionFilter { all, saved, learning, mastered }
+
+class VocabStatsSummary {
+  final int total;
+  final int learning;
+  final int reviewing;
+  final int mastered;
+  final int dueForReview;
+  final int totalXp;
+  final int bestStreak;
+
+  const VocabStatsSummary({
+    required this.total,
+    required this.learning,
+    required this.reviewing,
+    required this.mastered,
+    required this.dueForReview,
+    required this.totalXp,
+    required this.bestStreak,
+  });
+
+  factory VocabStatsSummary.fromJson(Map<String, dynamic> json) {
+    return VocabStatsSummary(
+      total: (json['total'] as num?)?.toInt() ?? 0,
+      learning: (json['learning'] as num?)?.toInt() ?? 0,
+      reviewing: (json['reviewing'] as num?)?.toInt() ?? 0,
+      mastered: (json['mastered'] as num?)?.toInt() ?? 0,
+      dueForReview: (json['due_for_review'] as num?)?.toInt() ?? 0,
+      totalXp: (json['total_xp'] as num?)?.toInt() ?? 0,
+      bestStreak: (json['best_streak'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 /// Result from the free Dictionary API lookup.
 class DictionaryLookupResult {
   final String word;
@@ -59,7 +93,9 @@ class VocabProvider extends ChangeNotifier {
   int _catalogOffset = 0;
   String? _selectedTag;
   String? _selectedLevel;
+  VocabCollectionFilter _collectionFilter = VocabCollectionFilter.all;
   String _searchQuery = '';
+  VocabStatsSummary? _stats;
 
   // Dictionary lookup state
   DictionaryLookupResult? _lookupResult;
@@ -82,6 +118,7 @@ class VocabProvider extends ChangeNotifier {
         return;
       }
       unawaited(loadWords(force: true));
+      unawaited(loadStats());
     });
     unawaited(loadWords());
     unawaited(loadDecks());
@@ -96,12 +133,20 @@ class VocabProvider extends ChangeNotifier {
   bool get hasMoreWords => _hasMoreWords;
   String? get selectedTag => _selectedTag;
   String? get selectedLevel => _selectedLevel;
+  VocabCollectionFilter get collectionFilter => _collectionFilter;
   String get searchQuery => _searchQuery;
+  VocabStatsSummary? get stats => _stats;
+
+  void setCollectionFilter(VocabCollectionFilter filter) {
+    if (_collectionFilter == filter) return;
+    _collectionFilter = filter;
+    notifyListeners();
+  }
 
   List<String> get availableTags {
-    final tags = <String>{...normalizeVocabularyTags(_knownTags)};
+    final tags = <String>{...filterLearnerTopicTags(_knownTags)};
     for (final w in _words) {
-      if (w.tags != null) tags.addAll(normalizeVocabularyTags(w.tags));
+      if (w.tags != null) tags.addAll(filterLearnerTopicTags(w.tags));
     }
     final sorted = tags.toList()..sort();
     return sorted;
@@ -118,9 +163,26 @@ class VocabProvider extends ChangeNotifier {
           word.difficultyLevel?.trim().toUpperCase() != _selectedLevel) {
         return false;
       }
+      final hasSavedId =
+          word.userVocabularyId != null && word.userVocabularyId!.isNotEmpty;
+      switch (_collectionFilter) {
+        case VocabCollectionFilter.saved:
+          if (!hasSavedId) return false;
+          break;
+        case VocabCollectionFilter.learning:
+          if (!hasSavedId || word.isLearned) return false;
+          break;
+        case VocabCollectionFilter.mastered:
+          if (!word.isLearned) return false;
+          break;
+        case VocabCollectionFilter.all:
+          break;
+      }
       if (query.isNotEmpty &&
           !word.word.toLowerCase().contains(query) &&
-          !word.definition.toLowerCase().contains(query)) {
+          !word.definition.toLowerCase().contains(query) &&
+          !(word.vietnameseTranslation?.toLowerCase().contains(query) ??
+              false)) {
         return false;
       }
       return true;
@@ -323,6 +385,85 @@ class VocabProvider extends ChangeNotifier {
       partOfSpeech: incoming.partOfSpeech ?? base.partOfSpeech,
       difficultyLevel: incoming.difficultyLevel ?? base.difficultyLevel,
       tags: mergedTags.isEmpty ? null : mergedTags,
+      vietnameseTranslation:
+          incoming.vietnameseTranslation ?? base.vietnameseTranslation,
+      senses: incoming.senses ?? base.senses,
+      bilingualExamples: incoming.bilingualExamples ?? base.bilingualExamples,
+      collocations: incoming.collocations ?? base.collocations,
+      synonyms: incoming.synonyms ?? base.synonyms,
+      antonyms: incoming.antonyms ?? base.antonyms,
+      commonMistakes: incoming.commonMistakes ?? base.commonMistakes,
+      memoryTip: incoming.memoryTip ?? base.memoryTip,
+    );
+  }
+
+  static List<String>? _extractStringList(
+    Map<String, dynamic>? translation,
+    String key,
+  ) {
+    final raw = translation?[key];
+    if (raw is List) {
+      final list = raw
+          .map((e) => e.toString())
+          .where((s) => s.isNotEmpty)
+          .toList();
+      return list.isEmpty ? null : list;
+    }
+    return null;
+  }
+
+  static List<Map<String, String>>? _extractSenses(
+    Map<String, dynamic>? translation,
+  ) {
+    final raw = translation?['senses'];
+    if (raw is List) {
+      final list = raw
+          .whereType<Map>()
+          .map((m) => m.map((k, v) => MapEntry(k.toString(), v.toString())))
+          .toList();
+      return list.isEmpty ? null : list;
+    }
+    return null;
+  }
+
+  VocabWord _vocabWordFromBackendMap(
+    Map<String, dynamic> item, {
+    String? userVocabularyId,
+    bool isLearned = false,
+  }) {
+    final translation = item['translation'] as Map<String, dynamic>?;
+    final examples = translation?['examples'] as List<dynamic>?;
+    String? firstExample;
+    if (examples != null) {
+      for (final ex in examples) {
+        if (ex is String && ex.isNotEmpty) {
+          firstExample = ex;
+          break;
+        } else if (ex is Map && (ex['en']?.toString().isNotEmpty ?? false)) {
+          firstExample = ex['en'].toString();
+          break;
+        }
+      }
+    }
+    return VocabWord(
+      vocabularyId: item['id'] as String?,
+      userVocabularyId: userVocabularyId,
+      word: item['word'] as String? ?? '',
+      definition: _cleanDefinition(item['definition'] as String? ?? ''),
+      pronunciation: item['pronunciation'] as String?,
+      audioUrl: item['audio_url'] as String?,
+      example: firstExample,
+      partOfSpeech: item['part_of_speech'] as String?,
+      difficultyLevel: item['difficulty_level'] as String?,
+      isLearned: isLearned,
+      tags: normalizeVocabularyTags(item['tags']),
+      vietnameseTranslation: translation?['vi'] as String?,
+      senses: _extractSenses(translation),
+      collocations: _extractStringList(translation, 'collocations'),
+      synonyms: _extractStringList(translation, 'synonyms'),
+      antonyms: _extractStringList(translation, 'antonyms'),
+      commonMistakes: _extractStringList(translation, 'common_mistakes'),
+      memoryTip: translation?['memory_tip'] as String?,
     );
   }
 
@@ -344,22 +485,7 @@ class VocabProvider extends ChangeNotifier {
     final response = await _apiClient!.get(uri.toString());
     final items = response['data'] as List<dynamic>? ?? [];
     return items
-        .map((raw) {
-          final item = raw as Map<String, dynamic>;
-          final translation = item['translation'] as Map<String, dynamic>?;
-          final examples = translation?['examples'] as List<dynamic>?;
-          return VocabWord(
-            vocabularyId: item['id'] as String?,
-            word: item['word'] as String? ?? '',
-            definition: _cleanDefinition(item['definition'] as String? ?? ''),
-            pronunciation: item['pronunciation'] as String?,
-            audioUrl: item['audio_url'] as String?,
-            example: examples?.whereType<String>().firstOrNull,
-            partOfSpeech: item['part_of_speech'] as String?,
-            difficultyLevel: item['difficulty_level'] as String?,
-            tags: normalizeVocabularyTags(item['tags']),
-          );
-        })
+        .map((raw) => _vocabWordFromBackendMap(raw as Map<String, dynamic>))
         .where((word) => word.word.isNotEmpty)
         .toList();
   }
@@ -384,25 +510,13 @@ class VocabProvider extends ChangeNotifier {
       for (final item in items) {
         final vocab = item['vocabulary'] as Map<String, dynamic>?;
         if (vocab == null) continue;
-        final word = vocab['word'] as String? ?? '';
-        if (word.isEmpty) continue;
-        final translation = vocab['translation'] as Map<String, dynamic>?;
-        final examples = translation?['examples'] as List<dynamic>?;
-        collected.add(
-          VocabWord(
-            vocabularyId: vocab['id'] as String?,
-            userVocabularyId: item['id'] as String?,
-            word: word,
-            definition: _cleanDefinition(vocab['definition'] as String? ?? ''),
-            pronunciation: vocab['pronunciation'] as String?,
-            audioUrl: vocab['audio_url'] as String?,
-            example: examples?.whereType<String>().firstOrNull,
-            partOfSpeech: vocab['part_of_speech'] as String?,
-            difficultyLevel: vocab['difficulty_level'] as String?,
-            isLearned: (item['status'] as String?) == 'mastered',
-            tags: normalizeVocabularyTags(vocab['tags']),
-          ),
+        final built = _vocabWordFromBackendMap(
+          vocab,
+          userVocabularyId: item['id'] as String?,
+          isLearned: (item['status'] as String?) == 'mastered',
         );
+        if (built.word.isEmpty) continue;
+        collected.add(built);
       }
 
       final hasMore = response['has_more'] == true;
@@ -548,6 +662,9 @@ class VocabProvider extends ChangeNotifier {
       },
     );
     await loadWords(force: true);
+    if (success) {
+      unawaited(loadStats());
+    }
     return success;
   }
 
@@ -563,7 +680,20 @@ class VocabProvider extends ChangeNotifier {
     }
   }
 
-  // ===== Vocabulary Decks =====
+  // ===== Vocabulary Decks & Stats =====
+  Future<void> loadStats() async {
+    if (_apiClient == null) return;
+    try {
+      final statsJson = await _apiClient.get('/vocabulary/stats');
+      if (statsJson['total'] != null) {
+        _stats = VocabStatsSummary.fromJson(statsJson);
+        notifyListeners();
+      }
+    } catch (_) {
+      // Stats require auth and are optional for guests.
+    }
+  }
+
   List<VocabularyDeck> _decks = [];
   List<VocabularyDeck> get decks => _decks;
 
@@ -701,10 +831,19 @@ class VocabProvider extends ChangeNotifier {
             partOfSpeech: existing.partOfSpeech,
             difficultyLevel: existing.difficultyLevel,
             tags: existing.tags,
+            vietnameseTranslation: existing.vietnameseTranslation,
+            senses: existing.senses,
+            bilingualExamples: existing.bilingualExamples,
+            collocations: existing.collocations,
+            synonyms: existing.synonyms,
+            antonyms: existing.antonyms,
+            commonMistakes: existing.commonMistakes,
+            memoryTip: existing.memoryTip,
           );
         }).toList();
         _errorMessage = null;
         notifyListeners();
+        unawaited(loadStats());
         return true;
       } catch (e) {
         _errorMessage = 'Failed to save word to collection: $e';

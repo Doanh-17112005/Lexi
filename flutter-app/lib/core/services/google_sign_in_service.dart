@@ -13,7 +13,7 @@ const _tag = 'GoogleSignInService';
 ///
 /// On Web: uses Firebase Auth [signInWithPopup] with [GoogleAuthProvider].
 /// This avoids calling the People API (which requires a separate GCP
-/// API enable step) and gets the id_token directly from the GIS popup.
+/// API enable step) and sends the Firebase ID token to the backend.
 ///
 /// On Mobile: uses the standard [google_sign_in] package so that the
 /// server-client-id / id_token exchange works correctly.
@@ -67,8 +67,8 @@ class GoogleSignInService {
   }
 
   /// Web: use Firebase Auth signInWithPopup — no People API call needed.
-  /// Extracts the Google ID token from the OAuth credential (not the Firebase
-  /// ID token), so the backend's verify_google_token still works.
+  /// Returns a Firebase ID token after Google completes the popup flow. This
+  /// binds verification to the configured Firebase project on the backend.
   Future<String?> _signInWeb() async {
     final provider = GoogleAuthProvider()
       ..addScope('email')
@@ -113,7 +113,7 @@ class GoogleSignInService {
   }
 
   /// Consume pending Google credential after signInWithRedirect().
-  /// Returns Google id_token if present.
+  /// Returns a Firebase ID token if a redirect sign-in completed.
   Future<String?> consumePendingWebRedirectIdToken() async {
     if (!kIsWeb) return null;
     if (Firebase.apps.isEmpty) {
@@ -141,16 +141,10 @@ class GoogleSignInService {
       return null;
     }
 
-    // Extract the Google ID token from the OAuth credential
-    final oauthCredential = userCredential.credential as OAuthCredential?;
-    String? googleIdToken = oauthCredential?.idToken;
+    final firebaseIdToken = await userCredential.user?.getIdToken(true);
 
-    // Web fallback: some browsers/policies return a credential without idToken.
-    // In that case we use Firebase ID token and let backend verify it.
-    googleIdToken ??= await userCredential.user?.getIdToken(true);
-
-    if (googleIdToken == null) {
-      logError(_tag, 'Failed to get Google ID token from Firebase credential');
+    if (firebaseIdToken == null) {
+      logError(_tag, 'Failed to get Firebase ID token after Google sign-in');
       return null;
     }
 
@@ -158,7 +152,7 @@ class GoogleSignInService {
     await FirebaseAuth.instance.signOut();
 
     logInfo(_tag, 'Google Sign In successful (web)');
-    return googleIdToken;
+    return firebaseIdToken;
   }
 
   bool _shouldFallbackToRedirect(String code, String? message) {

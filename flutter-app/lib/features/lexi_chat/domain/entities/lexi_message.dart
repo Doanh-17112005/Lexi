@@ -15,6 +15,9 @@ class LexiMessage {
   final Map<String, dynamic>? scores;
   final String syncStatus; // 'synced' | 'pending_sync'
   final String? clientRequestId;
+  final String? mode;
+  final String? resolvedMode;
+  final String? detectedIntent;
 
   /// Set on the learner's own message when it was sent by voice — the STT
   /// transcript is used as the reference text, so this scores how clearly
@@ -35,6 +38,9 @@ class LexiMessage {
     this.scores,
     this.syncStatus = 'synced',
     this.clientRequestId,
+    this.mode,
+    this.resolvedMode,
+    this.detectedIntent,
     this.pronunciationScore,
   });
 
@@ -58,6 +64,9 @@ class LexiMessage {
     Map<String, dynamic>? scores,
     String? syncStatus,
     String? clientRequestId,
+    String? mode,
+    String? resolvedMode,
+    String? detectedIntent,
     PronunciationScore? pronunciationScore,
   }) {
     return LexiMessage(
@@ -74,6 +83,9 @@ class LexiMessage {
       scores: scores ?? this.scores,
       syncStatus: syncStatus ?? this.syncStatus,
       clientRequestId: clientRequestId ?? this.clientRequestId,
+      mode: mode ?? this.mode,
+      resolvedMode: resolvedMode ?? this.resolvedMode,
+      detectedIntent: detectedIntent ?? this.detectedIntent,
       pronunciationScore: pronunciationScore ?? this.pronunciationScore,
     );
   }

@@ -1,6 +1,7 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/features/games/domain/entities/game_entities.dart';
 
 /// Game selection card used in the hub grid.
@@ -46,20 +47,33 @@ class GameCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final colors =
-        _gradients[gameType] ?? [AppColors.primary, AppColors.primary];
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
+    final colors = isWinter
+        ? <Color>[u.midnightBlue, u.pineGreen]
+        : (_gradients[gameType] ?? [AppColors.primary, AppColors.primary]);
     final foregroundColor = AppColors.textInverted;
     final secondaryForeground = foregroundColor.withValues(alpha: 0.85);
-    final playChipBg = isDark
-        ? Colors.black.withValues(alpha: 0.30)
-        : Colors.white.withValues(alpha: 0.92);
-    final playChipFg = isDark ? AppColors.textInverted : AppColors.textDark;
+    final playChipBg = isWinter
+        ? u.warmGold
+        : (isDark
+              ? Colors.black.withValues(alpha: 0.30)
+              : Colors.white.withValues(alpha: 0.92));
+    final playChipFg = isWinter
+        ? const Color(0xFF112D4E)
+        : (isDark ? AppColors.textInverted : AppColors.textDark);
 
     return GestureDetector(
       onTap: onTap,
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
+          border: isWinter
+              ? Border.all(
+                  color: u.warmGold.withValues(alpha: 0.55),
+                  width: 1.5,
+                )
+              : null,
           boxShadow: [
             BoxShadow(
               color: colors.first.withValues(alpha: 0.35),
@@ -73,8 +87,14 @@ class GameCard extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Background Image
-              if (_bgImages[gameType] != null)
+              // Background Image (local Christmas artwork in seasonal mode)
+              if (isWinter)
+                Image.asset(
+                  ChristmasWonderlandArtwork.gameArenaAsset,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                )
+              else if (_bgImages[gameType] != null)
                 Image.network(
                   _bgImages[gameType]!,
                   fit: BoxFit.cover,
@@ -86,8 +106,8 @@ class GameCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      colors.first.withValues(alpha: 0.85),
-                      colors.last.withValues(alpha: 0.85),
+                      colors.first.withValues(alpha: isWinter ? 0.78 : 0.85),
+                      colors.last.withValues(alpha: isWinter ? 0.82 : 0.85),
                     ],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,

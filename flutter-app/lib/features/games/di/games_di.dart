@@ -1,4 +1,5 @@
 import 'package:lexilingo_app/core/di/service_locator.dart';
+import 'package:lexilingo_app/core/services/quick_save_vocabulary_service.dart';
 import 'package:lexilingo_app/features/games/data/repositories/games_repository.dart';
 import 'package:lexilingo_app/features/games/data/services/game_pronunciation_service.dart';
 import 'package:lexilingo_app/features/games/presentation/providers/games_provider.dart';
@@ -22,6 +23,11 @@ void registerGamesModule() {
 
   // Provider
   sl.registerFactory<GamesProvider>(
-    () => GamesProvider(repository: sl<GamesRepository>()),
+    () => GamesProvider(
+      repository: sl<GamesRepository>(),
+      quickSaveVocabularyService: sl.isRegistered<QuickSaveVocabularyService>()
+          ? sl<QuickSaveVocabularyService>()
+          : null,
+    ),
   );
 }

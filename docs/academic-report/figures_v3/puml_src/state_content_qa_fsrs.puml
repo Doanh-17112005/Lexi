@@ -1,0 +1,41 @@
+@startuml
+
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam classAttributeIconSize 0
+skinparam roundcorner 6
+
+|A. KIỂM DUYỆT VÀ XUẤT BẢN CONTENT BANK QA|
+start
+:Quản trị viên nhập hoặc sinh học liệu (DRAFT);
+:Kiểm tra trùng lặp bằng mã băm near_dup_hash;
+if (Phát hiện trùng lặp?) then (Có)
+  :Ghi chú trùng lặp và trả về DRAFT;
+else (Không)
+  :Chuyển hàng đợi chờ duyệt (NEEDS_REVIEW);
+  if (Kết quả kiểm duyệt QA?) then (Đạt)
+    :Cập nhật qa_status = APPROVED;
+    :Xuất bản publication_status = PUBLISHED;
+    :Ghi vết vào content_bank_audit_logs;
+  else (Từ chối)
+    :Cập nhật REJECTED kèm review_notes;
+  endif
+endif
+stop
+
+|B. VÒNG ĐỜI GHI NHỚ TỪ VỰNG FSRS|
+start
+:Lưu từ mới (new, interval = 0 ngày);
+:Học lần đầu và đánh giá mức độ nhớ;
+:Chuyển trạng thái learning (tính stability và difficulty);
+:Đến hạn next_review_date chuyển sang ôn tập (reviewing);
+if (Kết quả nhớ khi ôn tập?) then (Nhớ tốt)
+  :Tăng khoảng cách ngày ôn tập -> Đạt mastered;
+else (Quên từ)
+  :Tăng fsrs_lapses và quay lại trạng thái learning;
+endif
+stop
+@enduml

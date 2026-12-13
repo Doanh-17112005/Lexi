@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lexilingo_app/core/theme/app_tactile_theme.dart';
+import 'package:lexilingo_app/core/theme/app_theme.dart';
 
 void main() {
   AppTactileTheme theme(Brightness brightness) => AppTactileTheme(
@@ -157,4 +158,49 @@ void main() {
     expect(light.lerp(dark, 1).brightness, Brightness.dark);
     expect(light.lerp(dark, 1).pageBackground, dark.pageBackground);
   });
+
+  testWidgets(
+    'LearnerTheme and buttons resolve cleanly across all 4 app themes',
+    (tester) async {
+      final themes = <ThemeData>[
+        AppTheme.lightTheme,
+        AppTheme.darkTheme,
+        AppTheme.christmasLightTheme,
+        AppTheme.christmasDarkTheme,
+      ];
+
+      for (final appTheme in themes) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: appTheme,
+            home: LearnerTheme(
+              child: Scaffold(
+                body: Column(
+                  children: [
+                    ElevatedButton(
+                      onPressed: () {},
+                      child: const Text('Elevated'),
+                    ),
+                    FilledButton(
+                      onPressed: () {},
+                      child: const Text('Filled'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () {},
+                      child: const Text('Outlined'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Elevated'), findsOneWidget);
+        expect(find.text('Filled'), findsOneWidget);
+        expect(find.text('Outlined'), findsOneWidget);
+      }
+    },
+  );
 }

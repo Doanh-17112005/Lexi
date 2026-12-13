@@ -30,12 +30,14 @@ def test_gemini_embeddings_success(clean_env):
         # Verify called once per text with singular `content=` parameter.
         assert mock_genai.embed_content.call_count == 2
         mock_genai.embed_content.assert_any_call(
-            model="models/text-embedding-004",
+            model="models/gemini-embedding-001",
             content="hello",
+            output_dimensionality=384,
         )
         mock_genai.embed_content.assert_any_call(
-            model="models/text-embedding-004",
+            model="models/gemini-embedding-001",
             content="world",
+            output_dimensionality=384,
         )
 
         # Verify shape (2 texts, 4 dimensions)

@@ -60,7 +60,7 @@ router = APIRouter(prefix="/admin", tags=["Admin"])
 
 require_admin = get_current_admin
 
-_VALID_VOCAB_QA_STATUSES = {"NEEDS_REVIEW", "VERIFIED", "UNREVIEWED"}
+_VALID_VOCAB_QA_STATUSES = {"NEEDS_REVIEW", "VERIFIED", "UNREVIEWED", "AI_GENERATED"}
 _VALID_VOCAB_AUDIT_STATUSES = {"CONFIRMED_SOURCE", "CONFLICT", "BLOCKED"}
 
 

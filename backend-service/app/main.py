@@ -38,7 +38,7 @@ from app.core.exceptions import (
     unhandled_exception_handler
 )
 from fastapi.exceptions import RequestValidationError
-from fastapi import Depends, FastAPI, Request, status, HTTPException
+from fastapi import Depends, HTTPException
 from app.routes import (
     health_router,
     auth_router,
@@ -88,7 +88,11 @@ from app.routes.mistakes import router as mistakes_router
 from app.routes.well_known import router as well_known_router
 from app.routes.product_events import router as product_events_router
 from app.routes.recommendations import router as recommendations_router
+from app.routes.lexi_fallback import router as lexi_fallback_router
 from app.routes.guest import router as guest_router
+from app.routes.content_bank import router as content_bank_router
+from app.routes.admin_content_bank import router as admin_content_bank_router
+from app.routes.writing_diff import router as writing_diff_router
 from app.core.partner_auth import require_partner_api_key
 from app.clients.ai_service_client import AIServiceClient
 from app.schemas.common import ErrorResponse, ErrorDetail, ErrorCodes
@@ -441,6 +445,10 @@ app.include_router(learner_card_router, prefix=f"{settings.API_V1_PREFIX}")
 app.include_router(product_events_router, prefix=f"{settings.API_V1_PREFIX}")
 app.include_router(guest_router, prefix=f"{settings.API_V1_PREFIX}")
 app.include_router(recommendations_router, prefix=f"{settings.API_V1_PREFIX}", tags=["Recommendations"])
+app.include_router(lexi_fallback_router, prefix=f"{settings.API_V1_PREFIX}")
+app.include_router(content_bank_router, prefix=f"{settings.API_V1_PREFIX}")
+app.include_router(admin_content_bank_router, prefix=f"{settings.API_V1_PREFIX}")
+app.include_router(writing_diff_router, prefix=f"{settings.API_V1_PREFIX}")
 
 # Prometheus metrics — exposed at /metrics, scraped by Prometheus server
 try:

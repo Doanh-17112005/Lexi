@@ -29,6 +29,7 @@ body {
   background: radial-gradient(circle at top left, #fff0e6 0%, #E1F2FF 45%, #d4e9ff 100%);
   color: var(--text);
   min-height: 100vh;
+  overflow-x: clip;
 }
 
 a {
@@ -69,8 +70,10 @@ h3,
 
 .app-shell {
   display: grid;
-  grid-template-columns: 260px 1fr;
+  grid-template-columns: 260px minmax(0, 1fr);
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .sidebar {
@@ -257,6 +260,9 @@ h3,
 
 .main {
   padding: 8px 32px 32px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .topbar {
@@ -315,6 +321,8 @@ h3,
   border-radius: 22px;
   box-shadow: 0 14px 32px rgba(13, 31, 45, 0.06);
   padding: 20px;
+  min-width: 0;
+  max-width: 100%;
   animation: rise 0.4s ease;
 }
 
@@ -361,6 +369,8 @@ h3,
   flex-direction: column;
   gap: 18px;
   position: relative;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
 }
 
@@ -615,6 +625,8 @@ h3,
 }
 
 .table-wrap {
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -3119,18 +3131,20 @@ textarea:focus {
   .sidebar {
     position: fixed;
     top: 0;
-    left: -280px;
-    width: 280px;
+    left: 0;
+    width: min(280px, 85vw);
     height: 100vh;
     z-index: 999;
     flex-direction: column;
     overflow-y: auto;
-    transition: left 0.3s ease;
+    transform: translateX(-105%);
+    transition: transform 0.16s ease-out;
     box-shadow: 4px 0 12px rgba(0, 0, 0, 0.1);
   }
   
   .sidebar.mobile-open {
     left: 0;
+    transform: translateX(0);
   }
   
   .mobile-overlay {

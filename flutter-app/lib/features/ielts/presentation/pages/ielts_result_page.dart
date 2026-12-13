@@ -1,7 +1,15 @@
+import 'dart:async';
+
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/di/service_locator.dart';
+import '../../../../core/theme/universe_theme.dart';
+import '../../../../core/widgets/seasonal/seasonal_widgets.dart';
+import '../../../practice/data/writing_diff_service.dart';
+import '../../../practice/domain/entities/writing_diff_entities.dart';
+import '../../../practice/presentation/widgets/writing_diff_view_widget.dart';
 import '../../domain/entities/ielts_entities.dart';
 import '../providers/ielts_provider.dart';
 
@@ -39,11 +47,14 @@ class _ResultView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final u = context.universe;
     final provider = context.watch<IeltsProvider>();
     final result = provider.result;
 
     return Scaffold(
+      backgroundColor: u.isChristmasWinter ? Colors.transparent : null,
       appBar: AppBar(
+        backgroundColor: u.isChristmasWinter ? u.surface : null,
         title: const Text('Test result'),
         actions: [
           IconButton(
@@ -58,6 +69,21 @@ class _ResultView extends StatelessWidget {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (u.isChristmasWinter) ...[
+                  WinterHeroCard(
+                    badgeLabel: 'IELTS Result',
+                    title: 'Well Done!',
+                    subtitle:
+                        'Review your section scores and feedback with Lexi.',
+                    leading: const OtterMascotWidget(
+                      expression: OtterExpression.celebrating,
+                      santaCostume: true,
+                      size: 52,
+                    ),
+                    padding: const EdgeInsets.all(16),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 _OverallCard(result: result),
                 const SizedBox(height: 16),
                 if (result.isAwaitingGrading)
@@ -298,7 +324,97 @@ class _GradingCard extends StatelessWidget {
               ),
             ),
           ],
+          if (grading.skill == 'writing' &&
+              grading.status == 'graded' &&
+              (grading.submissionText ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _IeltsWritingDiffSection(grading: grading),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _IeltsWritingDiffSection extends StatefulWidget {
+  final IeltsGradingResult grading;
+
+  const _IeltsWritingDiffSection({required this.grading});
+
+  @override
+  State<_IeltsWritingDiffSection> createState() =>
+      _IeltsWritingDiffSectionState();
+}
+
+class _IeltsWritingDiffSectionState extends State<_IeltsWritingDiffSection> {
+  final WritingDiffService _service = WritingDiffService();
+  WritingDiffReviewResult? _result;
+  bool _isLoading = false;
+  String? _error;
+  String _targetLevel = 'B2';
+  int _requestSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadDiff());
+  }
+
+  @override
+  void didUpdateWidget(covariant _IeltsWritingDiffSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.grading.submissionText ?? '').trim() !=
+        (widget.grading.submissionText ?? '').trim()) {
+      unawaited(_loadDiff());
+    }
+  }
+
+  Future<void> _loadDiff({String? level}) async {
+    final text = (widget.grading.submissionText ?? '').trim();
+    if (text.isEmpty) return;
+    final reqSeq = ++_requestSeq;
+    final targetLvl = level ?? _targetLevel;
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final res = await _service.reviewWriting(
+        text: text,
+        targetLevel: targetLvl,
+        writingType: 'essay',
+      );
+      if (!mounted || reqSeq != _requestSeq) return;
+      setState(() {
+        _result = res;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || reqSeq != _requestSeq) return;
+      setState(() {
+        _isLoading = false;
+        _error = 'writingDiff.loadError'.tr();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return WritingDiffViewWidget(
+      result: _result,
+      isLoading: _isLoading,
+      errorMessage: _error,
+      targetLevel: _targetLevel,
+      onTargetLevelChanged: (lvl) {
+        setState(() => _targetLevel = lvl);
+        unawaited(_loadDiff(level: lvl));
+      },
+      onRetry: () => _loadDiff(level: _targetLevel),
+      onSaveMistake: (item) => _service.saveDiffToMistakeNotebook(
+        item,
+        sourceTitle: 'IELTS Writing • ${widget.grading.partKey}',
+        sourceId: 'ielts_${widget.grading.partKey}',
+        targetLevel: _targetLevel,
       ),
     );
   }

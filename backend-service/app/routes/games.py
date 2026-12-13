@@ -6,17 +6,21 @@ content endpoints, and scoring endpoints intentionally live here together.
 
 import logging
 import random
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Literal, Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, func
+from sqlalchemy import Boolean, Column, Integer, String, select, func, table, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.db_types import GUID, PortableJSON, TZDateTime
 from app.core.dependencies import get_current_user
 from app.crud.games import create_game_session, get_game_session_for_update
+from app.crud.gamification import WalletCRUD
 from app.models.user import User
 from app.models.games import GameSession, GameWord
 from app.schemas.games import (
@@ -25,9 +29,41 @@ from app.schemas.games import (
     GameSessionCompleteRequest,
     GameSessionCompleteResponse,
     GameSessionProgressResponse,
+    VocabularyHistoryAddToReviewResponse,
+    VocabularyHistoryItemResponse,
+    VocabularyHistoryListResponse,
+    VocabularyHistoryStateUpdateRequest,
+)
+from app.services.game_encounter_service import (
+    add_vocabulary_history_to_review,
+    detect_game_schema_capabilities,
+    get_vocabulary_history_detail,
+    is_real_async_db,
+    list_vocabulary_history,
+    record_session_encounters,
+    stable_question_key,
+    update_vocabulary_history_state,
+)
+from app.services.game_explanation_service import (
+    build_choice_explanation,
+    build_matching_explanation,
+    build_vocabulary_explanation,
+)
+from app.services.game_rotation_service import (
+    GameWordCandidate,
+    filter_words_by_difficulty,
+    load_eligible_question_pool,
+    load_eligible_word_pool,
+    normalize_difficulty_tier,
+    normalize_topic_filter,
+    parse_word_ids_param,
+    select_questions_for_round,
+    select_words_for_round,
 )
 from app.services.game_scoring_service import (
     GameScoringError,
+    is_answer_correct,
+    normalize_game_answer,
     score_game,
 )
 from app.services.learner_error_service import record_learner_error
@@ -70,7 +106,7 @@ def _game_session_expired(session: GameSession) -> bool:
 
 
 def _normalize_game_answer(value: object) -> str:
-    return str(value or "").strip().casefold()
+    return normalize_game_answer(value)
 
 
 def _stored_answer_map(session_data: dict) -> dict[str, str]:
@@ -104,28 +140,35 @@ def _choice_explanation(
     options: list[str],
     correct_answer: str,
     rule: str,
+    topic: str | None = None,
+    cefr_level: str = "B1",
+    vietnamese_translation: str | None = None,
+    accepted_answers: list[str] | None = None,
+    source_type: str = "verified_authored",
+    usage_context: str | None = None,
+    alternatives: list[str] | None = None,
+    common_mistakes: list[str] | None = None,
+    memory_tip: str | None = None,
+    bilingual_examples: list[dict[str, str]] | None = None,
+    grammar_rule_override: str | None = None,
 ) -> dict:
-    completed = prompt.replace("___", correct_answer)
-    option_explanations = {
-        option: (
-            f"'{option}' is correct because it follows this rule: {rule}"
-            if option == correct_answer
-            else (
-                f"'{option}' does not fit the grammar pattern in this sentence. "
-                f"Apply the rule '{rule}' and compare with: {completed}"
-            )
-        )
-        for option in options
-    }
-    return {
-        "summary": (
-            f"The correct answer is '{correct_answer}'. "
-            f"The complete sentence is: {completed}"
-        ),
-        "rule": rule,
-        "example": completed,
-        "option_explanations": option_explanations,
-    }
+    return build_choice_explanation(
+        prompt=prompt,
+        options=options,
+        correct_answer=correct_answer,
+        rule=rule,
+        topic=topic,
+        cefr_level=cefr_level,
+        vietnamese_translation=vietnamese_translation,
+        accepted_answers=accepted_answers,
+        source_type=source_type,
+        usage_context=usage_context,
+        alternatives=alternatives,
+        common_mistakes=common_mistakes,
+        memory_tip=memory_tip,
+        bilingual_examples=bilingual_examples,
+        grammar_rule_override=grammar_rule_override,
+    )
 
 
 def _vocabulary_explanation(
@@ -134,16 +177,37 @@ def _vocabulary_explanation(
     definition: str,
     example: str | None,
     translation: str | None = None,
+    ipa: str | None = None,
+    part_of_speech: str | None = None,
+    cefr_level: str = "A1",
+    category: str | None = None,
+    synonyms: list[str] | None = None,
+    antonyms: list[str] | None = None,
+    extra_examples: list[dict[str, str]] | None = None,
+    common_mistakes: list[str] | None = None,
+    memory_tip: str | None = None,
+    usage_context: str | None = None,
+    game_type: str | None = None,
+    source_type: str = "verified_authored",
 ) -> dict:
-    summary = f"'{word}' means: {definition}"
-    if translation:
-        summary += f" Vietnamese: {translation}."
-    return {
-        "summary": summary,
-        "rule": "Learn the spelling together with its meaning and use in context.",
-        "example": example or "",
-        "option_explanations": {},
-    }
+    return build_vocabulary_explanation(
+        word=word,
+        definition=definition,
+        example=example,
+        translation=translation,
+        ipa=ipa,
+        part_of_speech=part_of_speech,
+        cefr_level=cefr_level,
+        category=category,
+        synonyms=synonyms,
+        antonyms=antonyms,
+        extra_examples=extra_examples,
+        common_mistakes=common_mistakes,
+        memory_tip=memory_tip,
+        usage_context=usage_context,
+        game_type=game_type,
+        source_type=source_type,
+    )
 
 
 def _progress_answer_response(
@@ -158,14 +222,248 @@ def _progress_answer_response(
         session_id=str(session.id),
         item_id=str(expected.get("id") or ""),
         answer=answer,
-        is_correct=(
-            _normalize_game_answer(answer)
-            == _normalize_game_answer(correct_answer)
-        ),
+        is_correct=is_answer_correct(answer, expected),
         correct_answer=correct_answer,
         explanation=_explanation_for_expected(expected),
         already_submitted=already_submitted,
     )
+
+
+GameRoundMode = Literal["new", "replay", "review"]
+_LEAKED_PRE_SUBMIT_KEYS = frozenset(
+    {"correct_answer", "answer", "explanation", "explanation_detail", "grammar_tip"}
+)
+
+
+def _sanitize_content_for_in_progress(content: dict) -> dict:
+    """Strip pre-submit answers and explanations from in-progress session snapshots."""
+    if not isinstance(content, dict):
+        return {}
+    sanitized = {
+        k: v
+        for k, v in content.items()
+        if k not in _LEAKED_PRE_SUBMIT_KEYS
+    }
+    for list_key in ("questions", "words", "pairs"):
+        raw_items = content.get(list_key)
+        if isinstance(raw_items, list):
+            clean_items = []
+            for entry in raw_items:
+                if not isinstance(entry, dict):
+                    continue
+                clean_items.append(
+                    {
+                        k: v
+                        for k, v in entry.items()
+                        if k not in _LEAKED_PRE_SUBMIT_KEYS
+                    }
+                )
+            sanitized[list_key] = clean_items
+    return sanitized
+
+
+def _resolve_session_round_mode(session: GameSession) -> str:
+    sdata = session.session_data if isinstance(session.session_data, dict) else {}
+    mode = sdata.get("round_mode")
+    if isinstance(mode, str) and mode in {"new", "replay", "review"}:
+        return mode
+    return "new"
+
+
+def _resolve_session_source_id(session: GameSession) -> str | None:
+    sdata = session.session_data if isinstance(session.session_data, dict) else {}
+    src = sdata.get("source_session_id")
+    return str(src) if src else None
+
+
+def _resolve_round_filters(
+    *,
+    level: Optional[str],
+    topic: Optional[str],
+    difficulty: Optional[str],
+    mode: str,
+    source_session: GameSession | None,
+    default_level: str = "A1",
+) -> tuple[str, Optional[str], Optional[str]]:
+    """Inherit level/topic/difficulty from source_session during review when omitted."""
+    sdata = (
+        source_session.session_data
+        if source_session is not None and isinstance(source_session.session_data, dict)
+        else {}
+    )
+    if level and level.strip():
+        resolved_level = level.strip().upper()
+    elif mode in ("replay", "review") and source_session is not None and source_session.cefr_level:
+        resolved_level = source_session.cefr_level.strip().upper()
+    else:
+        resolved_level = default_level
+
+    resolved_topic = normalize_topic_filter(topic)
+    if resolved_topic is None and topic is None and mode == "review" and source_session is not None:
+        resolved_topic = normalize_topic_filter(
+            sdata.get("topic") or source_session.category
+        )
+
+    resolved_diff = normalize_difficulty_tier(difficulty)
+    if resolved_diff is None and difficulty is None and mode == "review" and source_session is not None:
+        resolved_diff = normalize_difficulty_tier(sdata.get("difficulty_tier"))
+
+    return resolved_level, resolved_topic, resolved_diff
+
+
+async def _load_source_session(
+    db: AsyncSession,
+    *,
+    source_session_id: uuid.UUID | None,
+    user_id: uuid.UUID,
+) -> GameSession | None:
+    if source_session_id is None or not is_real_async_db(db):
+        return None
+    res = await db.execute(
+        select(GameSession).where(GameSession.id == source_session_id)
+    )
+    src = res.scalar_one_or_none()
+    if src is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Source game session not found.",
+        )
+    if src.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Source game session belongs to another user.",
+        )
+    return src
+
+
+async def _persist_round_columns(
+    db: AsyncSession,
+    *,
+    session: GameSession,
+    round_mode: str,
+    source_session_id: uuid.UUID | None,
+    caps,
+) -> None:
+    if not caps.has_session_integrity_cols or not is_real_async_db(db):
+        return
+    try:
+        async with db.begin_nested():
+            await db.execute(
+                update(GameSession)
+                .where(GameSession.id == session.id)
+                .values(
+                    round_mode=round_mode,
+                    source_session_id=source_session_id,
+                )
+            )
+        await db.commit()
+    except Exception:
+        logger.warning("Could not persist round metadata columns for session %s", session.id)
+
+
+_LEGACY_GAME_SESSIONS_TABLE = table(
+    "game_sessions",
+    Column("id", GUID()),
+    Column("user_id", GUID()),
+    Column("game_type", String(50)),
+    Column("score", Integer),
+    Column("total_questions", Integer),
+    Column("correct_answers", Integer),
+    Column("xp_earned", Integer),
+    Column("cefr_level", String(2)),
+    Column("category", String(50)),
+    Column("duration_seconds", Integer),
+    Column("started_at", TZDateTime),
+    Column("completed_at", TZDateTime),
+    Column("xp_awarded", Boolean),
+    Column("session_data", PortableJSON),
+    Column("created_at", TZDateTime),
+)
+
+
+async def _create_game_session_safe(
+    db: AsyncSession,
+    *,
+    caps,
+    user_id: uuid.UUID,
+    game_type: str,
+    cefr_level: str,
+    expected_items: list[dict],
+    category: str | None = None,
+    session_metadata: dict | None = None,
+    content_snapshot: dict | None = None,
+) -> GameSession:
+    """Create a GameSession safely on both migrated and unmigrated databases."""
+    if caps.has_session_integrity_cols or not is_real_async_db(db):
+        return await create_game_session(
+            db,
+            user_id=user_id,
+            game_type=game_type,
+            cefr_level=cefr_level,
+            expected_items=expected_items,
+            category=category,
+            session_metadata=session_metadata,
+            content_snapshot=content_snapshot,
+        )
+
+    now = datetime.now(timezone.utc)
+    session_id = uuid.uuid4()
+    payload = {
+        "expected_items": expected_items,
+        "submitted_answers": {},
+        "content_snapshot": content_snapshot or {},
+        **(session_metadata or {}),
+    }
+    await db.execute(
+        _LEGACY_GAME_SESSIONS_TABLE.insert().values(
+            id=session_id,
+            user_id=user_id,
+            game_type=game_type,
+            score=0,
+            total_questions=len(expected_items),
+            correct_answers=0,
+            xp_earned=0,
+            cefr_level=cefr_level,
+            category=category,
+            duration_seconds=None,
+            started_at=now,
+            completed_at=None,
+            xp_awarded=False,
+            session_data=payload,
+            created_at=now,
+        )
+    )
+    await db.commit()
+    return GameSession(
+        id=session_id,
+        user_id=user_id,
+        game_type=game_type,
+        cefr_level=cefr_level,
+        category=category,
+        total_questions=len(expected_items),
+        started_at=now,
+        created_at=now,
+        session_data=payload,
+    )
+
+
+def _compute_fair_game_gems(
+    *,
+    game_type: str,
+    round_mode: str,
+    correct_count: int,
+    total_count: int,
+    accuracy: float,
+) -> int:
+    if round_mode == "replay" or total_count <= 0 or correct_count <= 0:
+        return 0
+    if accuracy >= 100.0:
+        return 2 if game_type == "hangman" else 3
+    if accuracy >= 80.0:
+        return 2
+    if accuracy >= 60.0:
+        return 1
+    return 0
 
 # ── CEFR Timer / XP Config ────────────────────────────────────────────────────
 
@@ -1069,10 +1367,10 @@ GRAMMAR_QUIZ_BANK: dict = {
             "cefr_level": "B2",
         },
         {
-            "question": "Unless it ___ rain, we'll have a picnic.",
+            "question": "If it ___ rain, we'll have a picnic.",
             "options": ["doesn't", "don't", "won't", "didn't"],
             "correct_answer": "doesn't",
-            "explanation": "'Unless' = if not. Use present simple in the unless-clause.",
+            "explanation": "Câu điều kiện loại 1 (If + hiện tại đơn): chủ ngữ 'it' đi với 'doesn't + V-nguyên thể'. Nghĩa: Nếu trời không mưa, chúng ta sẽ đi dã ngoại.",
             "topic": "conditional",
             "cefr_level": "B2",
         },
@@ -1268,6 +1566,15 @@ GRAMMAR_TIMER_BY_TIER: dict[str, int] = {
 }
 
 
+from app.data.game_bank_expansions import FILL_BLANK_EXPANSION, GRAMMAR_QUIZ_EXPANSION
+
+for _cefr_lvl, _extra_fb in FILL_BLANK_EXPANSION.items():
+    FILL_BLANK_BANK.setdefault(_cefr_lvl, []).extend(_extra_fb)
+
+for _cefr_lvl, _extra_gq in GRAMMAR_QUIZ_EXPANSION.items():
+    GRAMMAR_QUIZ_BANK.setdefault(_cefr_lvl, []).extend(_extra_gq)
+
+
 def _annotate_grammar_tiers() -> None:
     """Ensure every item in GRAMMAR_QUIZ_BANK carries an explicit difficulty_tier."""
     for _level, items in GRAMMAR_QUIZ_BANK.items():
@@ -1316,711 +1623,1899 @@ async def _ensure_seeded(db: AsyncSession) -> None:
     _seed_done = True
 
 
+def _build_readonly_seed_candidates(
+    *,
+    cefr_level: str,
+    topic: str | None = None,
+    variant: str | None = None,
+    difficulty: str | None = None,
+) -> list[GameWordCandidate]:
+    """Build in-memory GameWordCandidate list from GAME_WORDS_SEED without DB writes."""
+    norm_level = (cefr_level or "A1").strip().upper()
+    norm_topic = normalize_topic_filter(topic)
+    out: list[GameWordCandidate] = []
+    for idx, w in enumerate(GAME_WORDS_SEED):
+        if str(w["cefr_level"]).upper() != norm_level:
+            continue
+        cat = str(w.get("category") or "general").lower()
+        if norm_topic and cat != norm_topic:
+            continue
+        if variant == "synonym" and not (w.get("synonyms") or []):
+            continue
+        if variant == "vietnamese" and not w.get("vietnamese_translation"):
+            continue
+        cand_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"readonly-seed:{norm_level}:{w['word']}:{idx}"))
+        out.append(
+            GameWordCandidate(
+                id=cand_id,
+                word=w["word"],
+                definition=w["definition"],
+                hint=w.get("hint"),
+                example_sentence=w.get("example_sentence"),
+                ipa_pronunciation=w.get("ipa_pronunciation"),
+                cefr_level=norm_level,
+                category=cat,
+                synonyms=list(w.get("synonyms") or []),
+                vietnamese_translation=w.get("vietnamese_translation"),
+                letter_count=int(w.get("letter_count") or len(w["word"])),
+                xp_value=int(w.get("xp_value") or 10),
+                part_of_speech=None,
+                examples=[{"en": w["example_sentence"], "vi": ""}] if w.get("example_sentence") else [],
+                source_type="verified_authored",
+                game_word_id=None,
+                vocabulary_id=None,
+            )
+        )
+    if difficulty and out:
+        out, _ = filter_words_by_difficulty(out, difficulty)
+    return out
+
+
+# ============================================================================
+# Shared Replay Clone & Read-Only vs Stateful Helper
+# ============================================================================
+
+async def _clone_session_for_replay(
+    db: AsyncSession,
+    *,
+    source_session: GameSession,
+    expected_game_type: str,
+    user_id: uuid.UUID,
+    caps,
+    create_session: bool = True,
+) -> dict:
+    if source_session.game_type != expected_game_type:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Source session is '{source_session.game_type}', expected '{expected_game_type}'.",
+        )
+    sdata = dict(source_session.session_data or {})
+    snap = _sanitize_content_for_in_progress(dict(sdata.get("content_snapshot") or {}))
+    expected_items = [
+        dict(item)
+        for item in (sdata.get("expected_items") or [])
+        if isinstance(item, dict)
+    ]
+
+    meta: dict = {
+        "round_mode": "replay",
+        "source_session_id": str(source_session.id),
+    }
+    for k in ("variant", "topic", "difficulty_tier", "hint_costs", "max_lives"):
+        if k in sdata:
+            meta[k] = sdata[k]
+
+    session_id_value: str | None = None
+    if create_session:
+        session = await _create_game_session_safe(
+            db,
+            caps=caps,
+            user_id=user_id,
+            game_type=expected_game_type,
+            cefr_level=source_session.cefr_level or "A1",
+            category=source_session.category,
+            expected_items=expected_items,
+            session_metadata=meta,
+            content_snapshot=snap,
+        )
+        await _persist_round_columns(
+            db,
+            session=session,
+            round_mode="replay",
+            source_session_id=source_session.id,
+            caps=caps,
+        )
+        session_id_value = _session_id(session)
+    return {
+        **snap,
+        "session_id": session_id_value,
+        "read_only": not create_session,
+        "round_mode": "replay",
+        "source_session_id": str(source_session.id),
+        "eligible_pool_count": len(expected_items),
+        "unseen_pool_count": 0,
+        "pool_exhausted": False,
+        "pool_notice": "Đang chơi lại bộ câu hỏi từ round trước (chế độ không cộng thưởng).",
+        "mix_breakdown": {"new": 0, "review": 0, "mastered": 0},
+    }
+
+
+async def _load_word_pool_for_request(
+    db: AsyncSession,
+    *,
+    cefr_level: str,
+    topic: str | None,
+    variant: str | None = None,
+    word_ids: list[str] | None = None,
+    difficulty: str | None = None,
+    game_type: str | None = None,
+    create_session: bool,
+) -> list[GameWordCandidate]:
+    if create_session:
+        await _ensure_seeded(db)
+    pool = await load_eligible_word_pool(
+        db,
+        cefr_level=cefr_level,
+        topic=topic,
+        variant=variant,
+        word_ids=word_ids or None,
+        strict_cefr=True,
+        game_type=game_type,
+        difficulty=difficulty,
+    )
+    if not pool and not create_session and not word_ids:
+        return _build_readonly_seed_candidates(
+            cefr_level=cefr_level,
+            topic=topic,
+            variant=variant,
+            difficulty=difficulty,
+        )
+    return pool
+
+
 # ============================================================================
 # Game 1: Word Scramble
 # ============================================================================
 
-@router.get("/word-scramble")
-async def get_word_scramble(
-    level: str = Query("A1", description="CEFR level (A1-C2)"),
-    count: int = Query(10, ge=3, le=20, description="Number of words to return"),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Get scrambled words for the Word Scramble game.
-
-    Queries game_words filtered by CEFR level. Each word's letters are randomly
-    shuffled so the player must reorder them to spell the correct word.
-
-    Returns words with word_id, shuffled_letters, hint, definition, xp_value,
-    and cefr_level.
-    """
-    await _ensure_seeded(db)
-
-    result = await db.execute(
-        select(GameWord).where(GameWord.cefr_level == level)
+async def _handle_word_scramble(
+    *,
+    level: Optional[str],
+    count: int,
+    mode: GameRoundMode,
+    source_session_id: Optional[uuid.UUID],
+    word_ids: Optional[str],
+    exclude_ids: Optional[str] = None,
+    topic: Optional[str] = None,
+    difficulty: Optional[GrammarDifficultyTier] = None,
+    db: AsyncSession,
+    current_user: User,
+    create_session: bool,
+) -> dict:
+    caps = await detect_game_schema_capabilities(db)
+    source_session = await _load_source_session(
+        db, source_session_id=source_session_id, user_id=current_user.id
     )
-    words = result.scalars().all()
+    if mode == "replay" and source_session is not None:
+        return await _clone_session_for_replay(
+            db,
+            source_session=source_session,
+            expected_game_type="word_scramble",
+            user_id=current_user.id,
+            caps=caps,
+            create_session=create_session,
+        )
+    level, norm_topic, norm_diff = _resolve_round_filters(
+        level=level,
+        topic=topic,
+        difficulty=difficulty,
+        mode=mode,
+        source_session=source_session,
+        default_level="A1",
+    )
 
-    if not words:
-        # Graceful fallback: return words from any level
-        result = await db.execute(select(GameWord).limit(count + 5))
-        words = result.scalars().all()
+    requested_word_ids = parse_word_ids_param(word_ids)
+    excluded_word_ids = parse_word_ids_param(exclude_ids)
+    topic_notice: str | None = None
+    pool = await _load_word_pool_for_request(
+        db,
+        cefr_level=level,
+        topic=norm_topic,
+        word_ids=requested_word_ids or None,
+        difficulty=norm_diff,
+        game_type="word_scramble",
+        create_session=create_session,
+    )
+    if not pool and norm_topic and not requested_word_ids:
+        pool = await _load_word_pool_for_request(
+            db,
+            cefr_level=level,
+            topic=None,
+            difficulty=norm_diff,
+            game_type="word_scramble",
+            create_session=create_session,
+        )
+        if pool:
+            topic_notice = f"Chủ đề '{topic}' chưa có từ riêng ở cấp độ {level}; đang hiển thị từ hợp lệ ở {level}."
 
-    selected = random.sample(words, min(count, len(words)))
+    selection = await select_words_for_round(
+        db,
+        user_id=current_user.id,
+        game_type="word_scramble",
+        pool=pool,
+        count=count,
+        mode=mode,
+        source_session=source_session,
+        word_ids=requested_word_ids or None,
+        exclude_ids=excluded_word_ids or None,
+        caps=caps,
+    )
 
     items: List[dict] = []
-    for w in selected:
+    for w in selection.selected:
         letters = list(w.word.upper())
         shuffled = letters.copy()
-        # Guarantee letters are reordered (up to 20 attempts)
         attempts = 0
         while shuffled == letters and len(letters) > 1 and attempts < 20:
             random.shuffle(shuffled)
             attempts += 1
 
+        clean_hint = _format_hangman_hint(
+            w.hint,
+            word=w.word,
+            example_sentence=w.example_sentence,
+            part_of_speech=w.part_of_speech,
+            category=w.category,
+            vietnamese_translation=w.vietnamese_translation,
+        )
         items.append({
-            "word_id": str(w.id),
+            "word_id": w.id,
             "word": w.word,
             "shuffled_letters": shuffled,
-            "hint": w.hint,
+            "letter_count": len(w.word),
+            "hint": clean_hint,
             "definition": w.definition,
             "example_sentence": w.example_sentence,
             "ipa_pronunciation": w.ipa_pronunciation,
             "xp_value": w.xp_value,
             "cefr_level": w.cefr_level,
+            "category": w.category,
+            "difficulty_tier": w.difficulty_tier or norm_diff or "medium",
             "vietnamese_translation": w.vietnamese_translation,
         })
 
-    session = await create_game_session(
-        db,
-        user_id=current_user.id,
-        game_type="word_scramble",
-        cefr_level=level,
-        expected_items=[
-            {
-                "id": item["word_id"],
-                "answer": item["word"],
-                "xp_value": item["xp_value"],
-                "explanation": _vocabulary_explanation(
-                    word=item["word"],
-                    definition=item["definition"],
-                    example=item.get("example_sentence"),
-                    translation=item.get("vietnamese_translation"),
-                ),
-            }
-            for item in items
-        ],
-        content_snapshot={
-            "game": "word_scramble",
-            "cefr_level": level,
-            "timer_seconds": TIMER_BY_LEVEL.get(level, 60),
-            "base_xp_per_word": XP_BY_LEVEL.get(level, 10),
-            "streak_bonus_threshold": 3,
-            "words": items,
-            "total": len(items),
-        },
+    expected_items = [
+        {
+            "id": item["word_id"],
+            "word": item["word"],
+            "cefr_level": item["cefr_level"],
+            "category": item["category"],
+            "answer": item["word"],
+            "xp_value": item["xp_value"],
+            "explanation": _vocabulary_explanation(
+                word=item["word"],
+                definition=item["definition"],
+                example=item.get("example_sentence"),
+                translation=item.get("vietnamese_translation"),
+                ipa=item.get("ipa_pronunciation"),
+                part_of_speech=w.part_of_speech,
+                cefr_level=item["cefr_level"],
+                category=item.get("category"),
+                synonyms=w.synonyms,
+                antonyms=w.antonyms,
+                extra_examples=w.examples,
+                common_mistakes=w.common_mistakes,
+                memory_tip=w.memory_tip,
+                usage_context=w.usage_context,
+                game_type="word_scramble",
+                source_type=w.source_type,
+            ),
+        }
+        for item, w in zip(items, selection.selected)
+    ]
+    resolved_tier = norm_diff or "mixed"
+    base_timer = TIMER_BY_LEVEL.get(level, 60)
+    timer_seconds = (
+        base_timer + 15 if norm_diff == "easy" else (max(25, base_timer - 15) if norm_diff == "hard" else base_timer)
     )
-
-    return {
-        "session_id": _session_id(session),
+    snapshot = {
         "game": "word_scramble",
         "cefr_level": level,
-        "timer_seconds": TIMER_BY_LEVEL.get(level, 60),
+        "topic": norm_topic or "mixed",
+        "difficulty_tier": resolved_tier,
+        "timer_seconds": timer_seconds,
         "base_xp_per_word": XP_BY_LEVEL.get(level, 10),
         "streak_bonus_threshold": 3,
         "words": items,
         "total": len(items),
     }
+    session_id_value: str | None = None
+    if create_session:
+        session = await _create_game_session_safe(
+            db,
+            caps=caps,
+            user_id=current_user.id,
+            game_type="word_scramble",
+            cefr_level=level,
+            category=norm_topic,
+            expected_items=expected_items,
+            session_metadata={
+                "topic": norm_topic or "mixed",
+                "difficulty_tier": resolved_tier,
+                "round_mode": mode,
+                "source_session_id": str(source_session_id) if source_session_id else None,
+            },
+            content_snapshot=snapshot,
+        )
+        await _persist_round_columns(
+            db,
+            session=session,
+            round_mode=mode,
+            source_session_id=source_session_id,
+            caps=caps,
+        )
+        session_id_value = _session_id(session)
+
+    return {
+        "session_id": session_id_value,
+        "read_only": not create_session,
+        **snapshot,
+        "round_mode": mode,
+        "source_session_id": str(source_session_id) if source_session_id else None,
+        "eligible_pool_count": selection.eligible_pool_count,
+        "unseen_pool_count": selection.unseen_pool_count,
+        "pool_exhausted": selection.pool_exhausted,
+        "pool_notice": topic_notice or selection.pool_notice,
+        "mix_breakdown": selection.mix_breakdown,
+    }
+
+
+@router.get("/word-scramble")
+async def get_word_scramble(
+    level: Optional[str] = Query(None, description="CEFR level (A1-C2)"),
+    count: int = Query(10, ge=3, le=20, description="Number of words to return"),
+    mode: GameRoundMode = Query("new", description="Round mode: new | replay | review"),
+    source_session_id: Optional[uuid.UUID] = Query(None, description="Prior session ID for replay/review"),
+    word_ids: Optional[str] = Query(None, description="Comma-separated word IDs for replay/review"),
+    exclude_ids: Optional[str] = Query(None, description="Comma-separated word IDs/words to exclude"),
+    topic: Optional[str] = Query(None, description="Optional category/topic filter"),
+    difficulty: Optional[GrammarDifficultyTier] = Query(None, description="Difficulty tier: easy | medium | hard"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Read-only preview of scrambled words for Word Scramble (never creates game_sessions)."""
+    return await _handle_word_scramble(
+        level=level,
+        count=count,
+        mode=mode,
+        source_session_id=source_session_id,
+        word_ids=word_ids,
+        exclude_ids=exclude_ids,
+        topic=topic,
+        difficulty=difficulty,
+        db=db,
+        current_user=current_user,
+        create_session=False,
+    )
+
+
+@router.post("/word-scramble")
+async def start_word_scramble_session(
+    level: Optional[str] = Query(None, description="CEFR level (A1-C2)"),
+    count: int = Query(10, ge=3, le=20, description="Number of words to return"),
+    mode: GameRoundMode = Query("new", description="Round mode: new | replay | review"),
+    source_session_id: Optional[uuid.UUID] = Query(None, description="Prior session ID for replay/review"),
+    word_ids: Optional[str] = Query(None, description="Comma-separated word IDs for replay/review"),
+    exclude_ids: Optional[str] = Query(None, description="Comma-separated word IDs/words to exclude"),
+    topic: Optional[str] = Query(None, description="Optional category/topic filter"),
+    difficulty: Optional[GrammarDifficultyTier] = Query(None, description="Difficulty tier: easy | medium | hard"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a stateful Word Scramble session with persistent smart rotation."""
+    return await _handle_word_scramble(
+        level=level,
+        count=count,
+        mode=mode,
+        source_session_id=source_session_id,
+        word_ids=word_ids,
+        exclude_ids=exclude_ids,
+        topic=topic,
+        difficulty=difficulty,
+        db=db,
+        current_user=current_user,
+        create_session=True,
+    )
 
 
 # ============================================================================
 # Game 2: Matching
 # ============================================================================
 
-@router.get("/matching")
-async def get_matching_game(
-    level: str = Query("A1", description="CEFR level (A1-C2)"),
-    count: int = Query(6, description="Number of pairs: 4, 6, or 8"),
-    variant: str = Query("definition", description="Match type: definition | synonym | vietnamese"),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Get word pairs for the Matching game.
+async def _handle_matching_game(
+    *,
+    level: Optional[str],
+    count: int,
+    variant: Optional[str],
+    mode: GameRoundMode,
+    source_session_id: Optional[uuid.UUID],
+    word_ids: Optional[str],
+    exclude_ids: Optional[str] = None,
+    topic: Optional[str] = None,
+    difficulty: Optional[GrammarDifficultyTier] = None,
+    db: AsyncSession,
+    current_user: User,
+    create_session: bool,
+) -> dict:
+    caps = await detect_game_schema_capabilities(db)
+    source_session = await _load_source_session(
+        db, source_session_id=source_session_id, user_id=current_user.id
+    )
+    if mode == "replay" and source_session is not None:
+        return await _clone_session_for_replay(
+            db,
+            source_session=source_session,
+            expected_game_type="matching",
+            user_id=current_user.id,
+            caps=caps,
+            create_session=create_session,
+        )
+    level, norm_topic, norm_diff = _resolve_round_filters(
+        level=level,
+        topic=topic,
+        difficulty=difficulty,
+        mode=mode,
+        source_session=source_session,
+        default_level="A1",
+    )
+    sdata = (
+        source_session.session_data
+        if source_session is not None and isinstance(source_session.session_data, dict)
+        else {}
+    )
+    variant = (
+        variant.strip().lower()
+        if variant and variant.strip()
+        else (
+            str(sdata.get("variant") or "definition").strip().lower()
+            if mode == "review" and source_session is not None
+            else "definition"
+        )
+    )
 
-    The player connects words in the left column to their matching
-    definition / synonym / Vietnamese translation in the right column.
-
-    Both columns are shuffled independently so they are never aligned.
-    The response includes the ground-truth pairs list for client-side validation.
-    """
-    await _ensure_seeded(db)
-
-    # Clamp to supported pair counts
     if count not in (4, 6, 8):
         count = 6
 
-    result = await db.execute(
-        select(GameWord).where(GameWord.cefr_level == level)
+    requested_word_ids = parse_word_ids_param(word_ids)
+    excluded_word_ids = parse_word_ids_param(exclude_ids)
+    topic_notice: str | None = None
+    pool = await _load_word_pool_for_request(
+        db,
+        cefr_level=level,
+        topic=norm_topic,
+        variant=variant,
+        word_ids=requested_word_ids or None,
+        difficulty=norm_diff,
+        game_type="matching",
+        create_session=create_session,
     )
-    all_words = result.scalars().all()
+    if not pool and norm_topic and not requested_word_ids:
+        pool = await _load_word_pool_for_request(
+            db,
+            cefr_level=level,
+            topic=None,
+            variant=variant,
+            difficulty=norm_diff,
+            game_type="matching",
+            create_session=create_session,
+        )
+        if pool:
+            topic_notice = f"Chủ đề '{topic}' chưa có cặp từ riêng ở cấp độ {level}; đang hiển thị cặp từ ở {level}."
 
-    if not all_words:
-        result = await db.execute(select(GameWord))
-        all_words = result.scalars().all()
-
-    # Filter to words that have a valid value for the chosen variant
-    valid: List[GameWord] = []
-    for w in all_words:
-        if variant == "synonym" and w.synonyms and len(w.synonyms) > 0:
-            valid.append(w)
-        elif variant == "vietnamese" and w.vietnamese_translation:
-            valid.append(w)
-        else:
-            # For 'definition' variant, or if we need a fallback
-            valid.append(w)
-
-    # FIX: Graceful fallback if no words found for specific variant (e.g., no synonyms in DB)
-    if not valid:
-        valid = all_words  # Fallback to definitions
-        variant = "definition"
-
-    selected = random.sample(valid, min(count, len(valid)))
+    selection = await select_words_for_round(
+        db,
+        user_id=current_user.id,
+        game_type="matching",
+        pool=pool,
+        count=count,
+        mode=mode,
+        source_session=source_session,
+        word_ids=requested_word_ids or None,
+        exclude_ids=excluded_word_ids or None,
+        caps=caps,
+    )
 
     pairs: List[dict] = []
-    for w in selected:
-        if variant == "synonym" and w.synonyms and len(w.synonyms) > 0:
-            match_text = w.synonyms[0]
+    chosen_candidates: List[GameWordCandidate] = []
+    seen_match_texts: set[str] = set()
+    for w in selection.selected:
+        candidate_texts: list[str] = []
+        if variant == "synonym" and w.synonyms:
+            candidate_texts.extend(w.synonyms)
+            candidate_texts.append(w.definition)
         elif variant == "vietnamese" and w.vietnamese_translation:
-            match_text = w.vietnamese_translation
+            candidate_texts.append(w.vietnamese_translation)
+            candidate_texts.append(w.definition)
         else:
-            match_text = w.definition
+            candidate_texts.append(w.definition)
+            if w.vietnamese_translation:
+                candidate_texts.append(w.vietnamese_translation)
 
+        match_text = next(
+            (t for t in candidate_texts if t and t.strip().casefold() not in seen_match_texts),
+            candidate_texts[0] if candidate_texts else w.definition,
+        )
+        if match_text.strip().casefold() in seen_match_texts:
+            continue
+        seen_match_texts.add(match_text.strip().casefold())
+        chosen_candidates.append(w)
         pairs.append({
-            "word_id": str(w.id),
+            "word_id": w.id,
             "word": w.word,
             "match_text": match_text,
             "variant": variant,
             "definition": w.definition,
             "example_sentence": w.example_sentence,
             "vietnamese_translation": w.vietnamese_translation,
-            "synonyms": w.synonyms or [],
+            "synonyms": w.synonyms,
+            "difficulty_tier": w.difficulty_tier or norm_diff or "medium",
         })
 
-    # Shuffle both columns independently
     words_column = [p["word"] for p in pairs]
     definitions_column = [p["match_text"] for p in pairs]
     random.shuffle(words_column)
     random.shuffle(definitions_column)
 
-    timer = {"A1": 60, "A2": 60, "B1": 45, "B2": 45, "C1": 30, "C2": 30}.get(level, 45)
-    session = await create_game_session(
-        db,
-        user_id=current_user.id,
-        game_type="matching",
-        cefr_level=level,
-        expected_items=[
-            {
-                "id": pair["word_id"],
-                "answer": pair["match_text"],
-                "xp_value": next(
-                    w.xp_value for w in selected if str(w.id) == pair["word_id"]
-                ),
-                "explanation": _vocabulary_explanation(
-                    word=pair["word"],
-                    definition=pair["definition"],
-                    example=pair.get("example_sentence"),
-                    translation=pair.get("vietnamese_translation"),
-                ),
-            }
-            for pair in pairs
-        ],
-        session_metadata={"variant": variant},
-        content_snapshot={
-            "game": "matching",
-            "cefr_level": level,
-            "variant": variant,
-            "timer_seconds": timer,
-            "time_bonus_threshold": 0.5,
-            "base_xp": sum(w.xp_value for w in selected),
-            "pairs": pairs,
-            "words_column": words_column,
-            "definitions_column": definitions_column,
-            "total_pairs": len(pairs),
-        },
-    )
-
-    return {
-        "session_id": _session_id(session),
+    base_timer = {"A1": 60, "A2": 60, "B1": 45, "B2": 45, "C1": 30, "C2": 30}.get(level, 45)
+    timer = base_timer + 15 if norm_diff == "easy" else (max(25, base_timer - 10) if norm_diff == "hard" else base_timer)
+    resolved_tier = norm_diff or "mixed"
+    expected_items = [
+        {
+            "id": pair["word_id"],
+            "word": pair["word"],
+            "cefr_level": w.cefr_level,
+            "category": w.category,
+            "answer": pair["match_text"],
+            "xp_value": w.xp_value,
+            "explanation": build_matching_explanation(
+                word=pair["word"],
+                match_text=pair["match_text"],
+                definition=pair["definition"],
+                example=pair.get("example_sentence"),
+                translation=pair.get("vietnamese_translation"),
+                ipa=w.ipa_pronunciation,
+                part_of_speech=w.part_of_speech,
+                cefr_level=w.cefr_level,
+                category=w.category,
+                synonyms=w.synonyms,
+                antonyms=w.antonyms,
+                common_mistakes=w.common_mistakes,
+                memory_tip=w.memory_tip,
+                usage_context=w.usage_context,
+                variant=variant,
+                source_type=w.source_type,
+            ),
+        }
+        for pair, w in zip(pairs, chosen_candidates)
+    ]
+    snapshot = {
         "game": "matching",
         "cefr_level": level,
+        "topic": norm_topic or "mixed",
+        "difficulty_tier": resolved_tier,
         "variant": variant,
         "timer_seconds": timer,
         "time_bonus_threshold": 0.5,
-        "base_xp": sum(w.xp_value for w in selected),
-        "pairs": pairs,                        # Ground-truth pairing for validation
+        "base_xp": sum(w.xp_value for w in chosen_candidates),
+        "pairs": pairs,
         "words_column": words_column,
         "definitions_column": definitions_column,
         "total_pairs": len(pairs),
     }
+    session_id_value: str | None = None
+    if create_session:
+        session = await _create_game_session_safe(
+            db,
+            caps=caps,
+            user_id=current_user.id,
+            game_type="matching",
+            cefr_level=level,
+            category=norm_topic,
+            expected_items=expected_items,
+            session_metadata={
+                "variant": variant,
+                "topic": norm_topic or "mixed",
+                "difficulty_tier": resolved_tier,
+                "round_mode": mode,
+                "source_session_id": str(source_session_id) if source_session_id else None,
+            },
+            content_snapshot=snapshot,
+        )
+        await _persist_round_columns(
+            db,
+            session=session,
+            round_mode=mode,
+            source_session_id=source_session_id,
+            caps=caps,
+        )
+        session_id_value = _session_id(session)
+
+    return {
+        "session_id": session_id_value,
+        "read_only": not create_session,
+        **snapshot,
+        "round_mode": mode,
+        "source_session_id": str(source_session_id) if source_session_id else None,
+        "eligible_pool_count": selection.eligible_pool_count,
+        "unseen_pool_count": selection.unseen_pool_count,
+        "pool_exhausted": selection.pool_exhausted,
+        "pool_notice": topic_notice or selection.pool_notice,
+        "mix_breakdown": selection.mix_breakdown,
+    }
+
+
+@router.get("/matching")
+async def get_matching_game(
+    level: Optional[str] = Query(None, description="CEFR level (A1-C2)"),
+    count: int = Query(6, description="Number of pairs: 4, 6, or 8"),
+    variant: Optional[str] = Query(None, description="Match type: definition | synonym | vietnamese"),
+    mode: GameRoundMode = Query("new", description="Round mode: new | replay | review"),
+    source_session_id: Optional[uuid.UUID] = Query(None, description="Prior session ID for replay/review"),
+    word_ids: Optional[str] = Query(None, description="Comma-separated word IDs for replay/review"),
+    exclude_ids: Optional[str] = Query(None, description="Comma-separated word IDs/words to exclude"),
+    topic: Optional[str] = Query(None, description="Optional category/topic filter"),
+    difficulty: Optional[GrammarDifficultyTier] = Query(None, description="Difficulty tier: easy | medium | hard"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Read-only preview of word pairs for Matching (never creates game_sessions)."""
+    return await _handle_matching_game(
+        level=level,
+        count=count,
+        variant=variant,
+        mode=mode,
+        source_session_id=source_session_id,
+        word_ids=word_ids,
+        exclude_ids=exclude_ids,
+        topic=topic,
+        difficulty=difficulty,
+        db=db,
+        current_user=current_user,
+        create_session=False,
+    )
+
+
+@router.post("/matching")
+async def start_matching_session(
+    level: Optional[str] = Query(None, description="CEFR level (A1-C2)"),
+    count: int = Query(6, description="Number of pairs: 4, 6, or 8"),
+    variant: Optional[str] = Query(None, description="Match type: definition | synonym | vietnamese"),
+    mode: GameRoundMode = Query("new", description="Round mode: new | replay | review"),
+    source_session_id: Optional[uuid.UUID] = Query(None, description="Prior session ID for replay/review"),
+    word_ids: Optional[str] = Query(None, description="Comma-separated word IDs for replay/review"),
+    exclude_ids: Optional[str] = Query(None, description="Comma-separated word IDs/words to exclude"),
+    topic: Optional[str] = Query(None, description="Optional category/topic filter"),
+    difficulty: Optional[GrammarDifficultyTier] = Query(None, description="Difficulty tier: easy | medium | hard"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a stateful Matching session with persistent smart rotation."""
+    return await _handle_matching_game(
+        level=level,
+        count=count,
+        variant=variant,
+        mode=mode,
+        source_session_id=source_session_id,
+        word_ids=word_ids,
+        exclude_ids=exclude_ids,
+        topic=topic,
+        difficulty=difficulty,
+        db=db,
+        current_user=current_user,
+        create_session=True,
+    )
 
 
 # ============================================================================
 # Game 3: Spelling Bee
 # ============================================================================
 
-@router.get("/spelling-bee")
-async def get_spelling_bee(
-    level: str = Query("A1", description="CEFR level (A1-C2)"),
-    count: int = Query(8, ge=3, le=15, description="Number of words"),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Get words for the Spelling Bee game.
-
-    The player hears the word spoken (TTS is handled client-side or via the
-    separate AI service) and must type the correct spelling.
-
-    audio_url is always null — TTS pronunciation is generated at the client
-    or via the AI service's /tts endpoint directly.
-
-    Returns word_id, word, ipa_pronunciation, definition, example_sentence,
-    xp_value, and audio_url.
-    """
-    await _ensure_seeded(db)
-
-    result = await db.execute(
-        select(GameWord).where(GameWord.cefr_level == level)
+async def _handle_spelling_bee(
+    *,
+    level: Optional[str],
+    count: int,
+    mode: GameRoundMode,
+    source_session_id: Optional[uuid.UUID],
+    word_ids: Optional[str],
+    exclude_ids: Optional[str] = None,
+    topic: Optional[str] = None,
+    difficulty: Optional[GrammarDifficultyTier] = None,
+    db: AsyncSession,
+    current_user: User,
+    create_session: bool,
+) -> dict:
+    caps = await detect_game_schema_capabilities(db)
+    source_session = await _load_source_session(
+        db, source_session_id=source_session_id, user_id=current_user.id
     )
-    words = result.scalars().all()
+    if mode == "replay" and source_session is not None:
+        return await _clone_session_for_replay(
+            db,
+            source_session=source_session,
+            expected_game_type="spelling_bee",
+            user_id=current_user.id,
+            caps=caps,
+            create_session=create_session,
+        )
+    level, norm_topic, norm_diff = _resolve_round_filters(
+        level=level,
+        topic=topic,
+        difficulty=difficulty,
+        mode=mode,
+        source_session=source_session,
+        default_level="A1",
+    )
 
-    if not words:
-        result = await db.execute(select(GameWord))
-        words = result.scalars().all()
+    requested_word_ids = parse_word_ids_param(word_ids)
+    excluded_word_ids = parse_word_ids_param(exclude_ids)
+    topic_notice: str | None = None
+    pool = await _load_word_pool_for_request(
+        db,
+        cefr_level=level,
+        topic=norm_topic,
+        word_ids=requested_word_ids or None,
+        difficulty=norm_diff,
+        game_type="spelling_bee",
+        create_session=create_session,
+    )
+    if not pool and norm_topic and not requested_word_ids:
+        pool = await _load_word_pool_for_request(
+            db,
+            cefr_level=level,
+            topic=None,
+            difficulty=norm_diff,
+            game_type="spelling_bee",
+            create_session=create_session,
+        )
+        if pool:
+            topic_notice = f"Chủ đề '{topic}' chưa có từ riêng ở cấp độ {level}; đang hiển thị từ hợp lệ ở {level}."
 
-    selected = random.sample(words, min(count, len(words)))
+    selection = await select_words_for_round(
+        db,
+        user_id=current_user.id,
+        game_type="spelling_bee",
+        pool=pool,
+        count=count,
+        mode=mode,
+        source_session=source_session,
+        word_ids=requested_word_ids or None,
+        exclude_ids=excluded_word_ids or None,
+        caps=caps,
+    )
 
     items: List[dict] = []
-    for w in selected:
+    for w in selection.selected:
         items.append({
-            "word_id": str(w.id),
+            "word_id": w.id,
             "word": w.word,
             "ipa_pronunciation": w.ipa_pronunciation,
             "definition": w.definition,
             "example_sentence": w.example_sentence,
             "xp_value": w.xp_value,
+            "cefr_level": w.cefr_level,
+            "category": w.category,
+            "difficulty_tier": w.difficulty_tier or norm_diff or "medium",
             "audio_url": None,
             "vietnamese_translation": w.vietnamese_translation,
         })
 
-    session = await create_game_session(
-        db,
-        user_id=current_user.id,
-        game_type="spelling_bee",
-        cefr_level=level,
-        expected_items=[
-            {
-                "id": item["word_id"],
-                "answer": item["word"],
-                "xp_value": item["xp_value"],
-                "explanation": _vocabulary_explanation(
-                    word=item["word"],
-                    definition=item["definition"],
-                    example=item.get("example_sentence"),
-                    translation=item.get("vietnamese_translation"),
-                ),
-            }
-            for item in items
-        ],
-        content_snapshot={
-            "game": "spelling_bee",
-            "cefr_level": level,
-            "timer_seconds": TIMER_BY_LEVEL.get(level, 90),
-            "words": items,
-            "total": len(items),
-        },
+    expected_items = [
+        {
+            "id": item["word_id"],
+            "word": item["word"],
+            "cefr_level": item["cefr_level"],
+            "category": item["category"],
+            "answer": item["word"],
+            "xp_value": item["xp_value"],
+            "explanation": _vocabulary_explanation(
+                word=item["word"],
+                definition=item["definition"],
+                example=item.get("example_sentence"),
+                translation=item.get("vietnamese_translation"),
+                ipa=item.get("ipa_pronunciation"),
+                part_of_speech=w.part_of_speech,
+                cefr_level=item["cefr_level"],
+                category=item.get("category"),
+                synonyms=w.synonyms,
+                antonyms=w.antonyms,
+                extra_examples=w.examples,
+                common_mistakes=w.common_mistakes,
+                memory_tip=w.memory_tip,
+                usage_context=w.usage_context,
+                game_type="spelling_bee",
+                source_type=w.source_type,
+            ),
+        }
+        for item, w in zip(items, selection.selected)
+    ]
+    resolved_tier = norm_diff or "mixed"
+    base_timer = TIMER_BY_LEVEL.get(level, 90)
+    timer_seconds = (
+        base_timer + 15 if norm_diff == "easy" else (max(30, base_timer - 15) if norm_diff == "hard" else base_timer)
     )
-
-    return {
-        "session_id": _session_id(session),
+    snapshot = {
         "game": "spelling_bee",
         "cefr_level": level,
-        "timer_seconds": TIMER_BY_LEVEL.get(level, 90),
+        "topic": norm_topic or "mixed",
+        "difficulty_tier": resolved_tier,
+        "timer_seconds": timer_seconds,
         "words": items,
         "total": len(items),
     }
+    session_id_value: str | None = None
+    if create_session:
+        session = await _create_game_session_safe(
+            db,
+            caps=caps,
+            user_id=current_user.id,
+            game_type="spelling_bee",
+            cefr_level=level,
+            category=norm_topic,
+            expected_items=expected_items,
+            session_metadata={
+                "topic": norm_topic or "mixed",
+                "difficulty_tier": resolved_tier,
+                "round_mode": mode,
+                "source_session_id": str(source_session_id) if source_session_id else None,
+            },
+            content_snapshot=snapshot,
+        )
+        await _persist_round_columns(
+            db,
+            session=session,
+            round_mode=mode,
+            source_session_id=source_session_id,
+            caps=caps,
+        )
+        session_id_value = _session_id(session)
+
+    return {
+        "session_id": session_id_value,
+        "read_only": not create_session,
+        **snapshot,
+        "round_mode": mode,
+        "source_session_id": str(source_session_id) if source_session_id else None,
+        "eligible_pool_count": selection.eligible_pool_count,
+        "unseen_pool_count": selection.unseen_pool_count,
+        "pool_exhausted": selection.pool_exhausted,
+        "pool_notice": topic_notice or selection.pool_notice,
+        "mix_breakdown": selection.mix_breakdown,
+    }
+
+
+@router.get("/spelling-bee")
+async def get_spelling_bee(
+    level: Optional[str] = Query(None, description="CEFR level (A1-C2)"),
+    count: int = Query(8, ge=3, le=15, description="Number of words"),
+    mode: GameRoundMode = Query("new", description="Round mode: new | replay | review"),
+    source_session_id: Optional[uuid.UUID] = Query(None, description="Prior session ID for replay/review"),
+    word_ids: Optional[str] = Query(None, description="Comma-separated word IDs for replay/review"),
+    exclude_ids: Optional[str] = Query(None, description="Comma-separated word IDs/words to exclude"),
+    topic: Optional[str] = Query(None, description="Optional category/topic filter"),
+    difficulty: Optional[GrammarDifficultyTier] = Query(None, description="Difficulty tier: easy | medium | hard"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Read-only preview of Spelling Bee words (never creates game_sessions)."""
+    return await _handle_spelling_bee(
+        level=level,
+        count=count,
+        mode=mode,
+        source_session_id=source_session_id,
+        word_ids=word_ids,
+        exclude_ids=exclude_ids,
+        topic=topic,
+        difficulty=difficulty,
+        db=db,
+        current_user=current_user,
+        create_session=False,
+    )
+
+
+@router.post("/spelling-bee")
+async def start_spelling_bee_session(
+    level: Optional[str] = Query(None, description="CEFR level (A1-C2)"),
+    count: int = Query(8, ge=3, le=15, description="Number of words"),
+    mode: GameRoundMode = Query("new", description="Round mode: new | replay | review"),
+    source_session_id: Optional[uuid.UUID] = Query(None, description="Prior session ID for replay/review"),
+    word_ids: Optional[str] = Query(None, description="Comma-separated word IDs for replay/review"),
+    exclude_ids: Optional[str] = Query(None, description="Comma-separated word IDs/words to exclude"),
+    topic: Optional[str] = Query(None, description="Optional category/topic filter"),
+    difficulty: Optional[GrammarDifficultyTier] = Query(None, description="Difficulty tier: easy | medium | hard"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a stateful Spelling Bee session with persistent smart rotation."""
+    return await _handle_spelling_bee(
+        level=level,
+        count=count,
+        mode=mode,
+        source_session_id=source_session_id,
+        word_ids=word_ids,
+        exclude_ids=exclude_ids,
+        topic=topic,
+        difficulty=difficulty,
+        db=db,
+        current_user=current_user,
+        create_session=True,
+    )
 
 
 # ============================================================================
 # Game 4: Hangman
 # ============================================================================
 
-@router.get("/hangman")
-async def get_hangman_word(
-    level: str = Query("A1", description="CEFR level (A1-C2)"),
-    category: Optional[str] = Query(None, description="Optional category filter"),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Get a single random word for the Hangman game.
+_HANGMAN_TOPIC_VI: dict[str, str] = {
+    "daily": "Đời sống hằng ngày",
+    "general": "Tổng quát",
+    "travel": "Du lịch",
+    "business": "Công việc",
+    "science": "Khoa học",
+    "technology": "Công nghệ",
+    "nature": "Thiên nhiên",
+    "education": "Giáo dục",
+    "health": "Sức khỏe",
+    "history": "Lịch sử",
+    "people": "Con người",
+    "society": "Xã hội",
+    "adjectives": "Tính từ",
+    "verbs": "Động từ",
+}
 
-    Queries game_words filtered by CEFR level (and optionally category).
-    Falls back gracefully to any level when no matching words are found,
-    and as a final resort uses the hardcoded HANGMAN_FALLBACK_WORDS list
-    when the database is empty.
+_HANGMAN_POS_VI: dict[str, str] = {
+    "noun": "Danh từ",
+    "verb": "Động từ",
+    "adjective": "Tính từ",
+    "adj": "Tính từ",
+    "adverb": "Trạng từ",
+    "adv": "Trạng từ",
+    "preposition": "Giới từ",
+    "prep": "Giới từ",
+    "pronoun": "Đại từ",
+    "conjunction": "Liên từ",
+    "interjection": "Thán từ",
+    "determiner": "Hạn định từ",
+}
 
-    Returns word_id, word, category, hint, definition, letter_count,
-    xp_value, and cefr_level.
-    """
-    await _ensure_seeded(db)
+_HANGMAN_HINT_PATTERN = re.compile(
+    r"^\s*([A-Za-z][A-Za-z\s/-]*?)\s*\(([^)]+)\)\s*-\s*(.+?)\s*$"
+)
 
-    query = select(GameWord).where(GameWord.cefr_level == level)
-    if category:
-        query = query.where(GameWord.category == category)
 
-    result = await db.execute(query)
-    words = result.scalars().all()
+def _hangman_topic_vi(category: Optional[str]) -> str:
+    key = (category or "").strip().lower()
+    return _HANGMAN_TOPIC_VI.get(key, (category or "Tổng quát").strip() or "Tổng quát")
 
-    # Widen search: drop category filter
-    if not words and category:
-        result = await db.execute(
-            select(GameWord).where(GameWord.cefr_level == level)
+
+def _mask_word_in_example(example_sentence: Optional[str], word: Optional[str]) -> Optional[str]:
+    """Mask target word (and common inflections) inside example sentence for Hint 1."""
+    ex = (example_sentence or "").strip()
+    w = (word or "").strip()
+    if not ex or not w:
+        return None
+    forms = [re.escape(w)]
+    if w.lower().endswith("y") and len(w) >= 3:
+        forms.append(re.escape(w[:-1]) + r"(?:ies|ied|ier|iest)")
+    pattern = re.compile(
+        rf"\b(?:{'|'.join(forms)})(?:s|es|ed|ing|d|er|est)?\b",
+        re.IGNORECASE,
+    )
+    masked = pattern.sub("____", ex)
+    return masked if "____" in masked else None
+
+
+def _format_hangman_hint(
+    raw_hint: Optional[str],
+    *,
+    word: Optional[str] = None,
+    example_sentence: Optional[str] = None,
+    part_of_speech: Optional[str] = None,
+    category: Optional[str] = None,
+    vietnamese_translation: Optional[str] = None,
+) -> str:
+    """Build non-spoiler Hint 1: part of speech + topic + masked context sentence (never leaks Vietnamese answer)."""
+    topic_vi = _hangman_topic_vi(category)
+    text = (raw_hint or "").strip()
+    pos_key = (part_of_speech or "").strip().lower()
+    cat_resolved = category
+
+    m = _HANGMAN_HINT_PATTERN.match(text)
+    if m:
+        pos_key = pos_key or m.group(1).strip().lower()
+        cat_resolved = cat_resolved or m.group(2).strip()
+        topic_vi = _hangman_topic_vi(cat_resolved)
+
+    parts: list[str] = []
+    if pos_key:
+        parts.append(f"Loại từ: {_HANGMAN_POS_VI.get(pos_key, pos_key)}")
+    parts.append(f"Chủ đề: {topic_vi}")
+
+    masked_ex = _mask_word_in_example(example_sentence, word)
+    if masked_ex:
+        return f"{' · '.join(parts)} — Ngữ cảnh: \"{masked_ex}\""
+
+    vi_norm = (vietnamese_translation or "").strip().lower()
+    if (
+        text
+        and not m
+        and text.lower() != vi_norm
+        and not text.lower().startswith("part of speech:")
+    ):
+        return f"{' · '.join(parts)} — Gợi ý: {text}"
+    letter_len = len((word or "").replace(" ", ""))
+    if letter_len > 0:
+        return f"{' · '.join(parts)} ({letter_len} chữ cái)"
+    return " · ".join(parts)
+
+
+async def _handle_hangman_word(
+    *,
+    level: Optional[str],
+    category: Optional[str],
+    topic: Optional[str],
+    mode: GameRoundMode,
+    source_session_id: Optional[uuid.UUID],
+    word_ids: Optional[str],
+    exclude_ids: Optional[str] = None,
+    difficulty: Optional[GrammarDifficultyTier] = None,
+    db: AsyncSession,
+    current_user: User,
+    create_session: bool,
+) -> dict:
+    caps = await detect_game_schema_capabilities(db)
+    source_session = await _load_source_session(
+        db, source_session_id=source_session_id, user_id=current_user.id
+    )
+    if mode == "replay" and source_session is not None:
+        return await _clone_session_for_replay(
+            db,
+            source_session=source_session,
+            expected_game_type="hangman",
+            user_id=current_user.id,
+            caps=caps,
+            create_session=create_session,
         )
-        words = result.scalars().all()
+    level, resolved_topic, norm_diff = _resolve_round_filters(
+        level=level,
+        topic=topic or category,
+        difficulty=difficulty,
+        mode=mode,
+        source_session=source_session,
+        default_level="A1",
+    )
+    max_lives = 7 if norm_diff == "easy" else (5 if norm_diff == "hard" else 6)
 
-    # Widen further: any level
-    if not words:
-        base_query = select(GameWord)
-        if category:
-            base_query = base_query.where(GameWord.category == category)
-        result = await db.execute(base_query)
-        words = result.scalars().all()
+    requested_word_ids = parse_word_ids_param(word_ids)
+    excluded_word_ids = parse_word_ids_param(exclude_ids)
+    topic_notice: str | None = None
+    pool = await _load_word_pool_for_request(
+        db,
+        cefr_level=level,
+        topic=resolved_topic,
+        word_ids=requested_word_ids or None,
+        difficulty=norm_diff,
+        game_type="hangman",
+        create_session=create_session,
+    )
+    if not pool and resolved_topic and not requested_word_ids:
+        pool = await _load_word_pool_for_request(
+            db,
+            cefr_level=level,
+            topic=None,
+            difficulty=norm_diff,
+            game_type="hangman",
+            create_session=create_session,
+        )
+        if pool:
+            topic_notice = (
+                f"Chủ đề '{topic or category}' chưa có từ riêng ở cấp độ {level}; "
+                f"đang hiển thị từ hợp lệ ở {level}."
+            )
 
-    if words:
-        word_obj = random.choice(words)
-        hint2_cost = max(1, word_obj.xp_value // 4)
-        hint3_cost = max(1, word_obj.xp_value // 3)
-        session = await create_game_session(
+    if pool:
+        selection = await select_words_for_round(
             db,
             user_id=current_user.id,
             game_type="hangman",
-            cefr_level=word_obj.cefr_level,
-            category=word_obj.category,
-            expected_items=[
-                {
-                    "id": str(word_obj.id),
-                    "answer": word_obj.word,
-                    "xp_value": word_obj.xp_value,
-                    "explanation": _vocabulary_explanation(
-                        word=word_obj.word,
-                        definition=word_obj.definition,
-                        example=word_obj.example_sentence,
-                        translation=word_obj.vietnamese_translation,
-                    ),
-                }
-            ],
-            session_metadata={
-                "hint_costs": [hint2_cost, hint3_cost],
-                "max_lives": 6,
-            },
-            content_snapshot={
-                "word_id": str(word_obj.id),
-                "word": word_obj.word,
-                "category": word_obj.category,
-                "hint": word_obj.hint,
-                "definition": word_obj.definition,
-                "example_sentence": word_obj.example_sentence,
-                "letter_count": word_obj.letter_count,
-                "xp_value": word_obj.xp_value,
-                "base_xp": word_obj.xp_value,
-                "max_lives": 6,
-                "vietnamese_translation": word_obj.vietnamese_translation,
-                "hints": {
-                    "hint1_free": word_obj.hint or "",
-                    "hint2_xp_cost": hint2_cost,
-                    "hint2_definition": word_obj.definition or "",
-                    "hint3_xp_cost": hint3_cost,
-                },
-                "cefr_level": word_obj.cefr_level,
-            },
+            pool=pool,
+            count=1,
+            mode=mode,
+            source_session=source_session,
+            word_ids=requested_word_ids or None,
+            exclude_ids=excluded_word_ids or None,
+            caps=caps,
         )
-        return {
-            "session_id": _session_id(session),
-            "word_id": str(word_obj.id),
+        word_obj: GameWordCandidate = selection.selected[0]
+        hint2_cost = max(1, word_obj.xp_value // 4)
+        hint3_cost = max(1, word_obj.xp_value // 3)
+        resolved_tier = word_obj.difficulty_tier or norm_diff or "mixed"
+        formatted_hint = _format_hangman_hint(
+            word_obj.hint,
+            word=word_obj.word,
+            example_sentence=word_obj.example_sentence,
+            part_of_speech=word_obj.part_of_speech,
+            category=word_obj.category,
+            vietnamese_translation=word_obj.vietnamese_translation,
+        )
+        snapshot = {
+            "word_id": word_obj.id,
             "word": word_obj.word,
             "category": word_obj.category,
-            "hint": word_obj.hint,
+            "category_label": _hangman_topic_vi(word_obj.category),
+            "topic": word_obj.category,
+            "difficulty_tier": resolved_tier,
+            "hint": formatted_hint,
             "definition": word_obj.definition,
+            "example_sentence": word_obj.example_sentence,
             "letter_count": word_obj.letter_count,
             "xp_value": word_obj.xp_value,
             "base_xp": word_obj.xp_value,
-            "max_lives": 6,
+            "max_lives": max_lives,
             "vietnamese_translation": word_obj.vietnamese_translation,
             "hints": {
-                "hint1_free": word_obj.hint or "",
+                "hint1_free": formatted_hint,
                 "hint2_xp_cost": hint2_cost,
                 "hint2_definition": word_obj.definition or "",
                 "hint3_xp_cost": hint3_cost,
             },
             "cefr_level": word_obj.cefr_level,
         }
+        session_id_value: str | None = None
+        if create_session:
+            session = await _create_game_session_safe(
+                db,
+                caps=caps,
+                user_id=current_user.id,
+                game_type="hangman",
+                cefr_level=word_obj.cefr_level,
+                category=word_obj.category,
+                expected_items=[
+                    {
+                        "id": word_obj.id,
+                        "word": word_obj.word,
+                        "cefr_level": word_obj.cefr_level,
+                        "category": word_obj.category,
+                        "answer": word_obj.word,
+                        "xp_value": word_obj.xp_value,
+                        "explanation": _vocabulary_explanation(
+                            word=word_obj.word,
+                            definition=word_obj.definition,
+                            example=word_obj.example_sentence,
+                            translation=word_obj.vietnamese_translation,
+                            ipa=word_obj.ipa_pronunciation,
+                            part_of_speech=word_obj.part_of_speech,
+                            cefr_level=word_obj.cefr_level,
+                            category=word_obj.category,
+                            synonyms=word_obj.synonyms,
+                            antonyms=word_obj.antonyms,
+                            extra_examples=word_obj.examples,
+                            common_mistakes=word_obj.common_mistakes,
+                            memory_tip=word_obj.memory_tip,
+                            usage_context=word_obj.usage_context,
+                            game_type="hangman",
+                            source_type=word_obj.source_type,
+                        ),
+                    }
+                ],
+                session_metadata={
+                    "hint_costs": [hint2_cost, hint3_cost],
+                    "max_lives": max_lives,
+                    "topic": resolved_topic or word_obj.category,
+                    "difficulty_tier": resolved_tier,
+                    "round_mode": mode,
+                    "source_session_id": str(source_session_id) if source_session_id else None,
+                },
+                content_snapshot=snapshot,
+            )
+            await _persist_round_columns(
+                db,
+                session=session,
+                round_mode=mode,
+                source_session_id=source_session_id,
+                caps=caps,
+            )
+            session_id_value = _session_id(session)
+        return {
+            "session_id": session_id_value,
+            "read_only": not create_session,
+            **snapshot,
+            "round_mode": mode,
+            "source_session_id": str(source_session_id) if source_session_id else None,
+            "eligible_pool_count": selection.eligible_pool_count,
+            "unseen_pool_count": selection.unseen_pool_count,
+            "pool_exhausted": selection.pool_exhausted,
+            "pool_notice": topic_notice or selection.pool_notice,
+            "mix_breakdown": selection.mix_breakdown,
+        }
 
-    # Final fallback: hardcoded minimal word set
+    # Final fallback: hardcoded minimal word set when DB has no words
     matching_fallback = [
         w for w in HANGMAN_FALLBACK_WORDS if w["cefr_level"] == level
     ]
-    pool = matching_fallback if matching_fallback else HANGMAN_FALLBACK_WORDS
-    word_obj = random.choice(pool)
-    hint2_cost = max(1, word_obj["xp_value"] // 4)
-    hint3_cost = max(1, word_obj["xp_value"] // 3)
+    fb_pool = matching_fallback if matching_fallback else HANGMAN_FALLBACK_WORDS
+    if excluded_word_ids:
+        excl_lower = {e.casefold() for e in excluded_word_ids}
+        non_excl_fb = [w for w in fb_pool if w["word"].casefold() not in excl_lower]
+        if non_excl_fb:
+            fb_pool = non_excl_fb
+    fb_word = random.choice(fb_pool)
+    hint2_cost = max(1, fb_word["xp_value"] // 4)
+    hint3_cost = max(1, fb_word["xp_value"] // 3)
     fallback_word_id = str(uuid.uuid4())
-    session = await create_game_session(
-        db,
-        user_id=current_user.id,
-        game_type="hangman",
-        cefr_level=word_obj["cefr_level"],
-        category=word_obj["category"],
-        expected_items=[
-            {
-                "id": fallback_word_id,
-                "answer": word_obj["word"],
-                "xp_value": word_obj["xp_value"],
-                    "explanation": _vocabulary_explanation(
-                        word=word_obj["word"],
-                        definition=word_obj["definition"],
-                        example=word_obj.get("example_sentence"),
-                        translation=word_obj.get("vietnamese_translation"),
-                    ),
-            }
-        ],
-        session_metadata={
-            "hint_costs": [hint2_cost, hint3_cost],
-            "max_lives": 6,
-        },
-        content_snapshot={
-            "word_id": fallback_word_id,
-            "word": word_obj["word"],
-            "category": word_obj["category"],
-            "hint": word_obj["hint"],
-            "definition": word_obj["definition"],
-            "example_sentence": word_obj.get("example_sentence"),
-            "letter_count": word_obj["letter_count"],
-            "xp_value": word_obj["xp_value"],
-            "base_xp": word_obj["xp_value"],
-            "max_lives": 6,
-            "vietnamese_translation": word_obj.get("vietnamese_translation"),
-            "hints": {
-                "hint1_free": word_obj["hint"],
-                "hint2_xp_cost": hint2_cost,
-                "hint2_definition": word_obj["definition"],
-                "hint3_xp_cost": hint3_cost,
-            },
-            "cefr_level": word_obj["cefr_level"],
-        },
+    formatted_fb_hint = _format_hangman_hint(
+        fb_word["hint"],
+        word=fb_word["word"],
+        example_sentence=fb_word.get("example_sentence"),
+        category=fb_word["category"],
+        vietnamese_translation=fb_word.get("vietnamese_translation"),
     )
-
-    return {
-        "session_id": _session_id(session),
+    snapshot = {
         "word_id": fallback_word_id,
-        "word": word_obj["word"],
-        "category": word_obj["category"],
-        "hint": word_obj["hint"],
-        "definition": word_obj["definition"],
-        "letter_count": word_obj["letter_count"],
-        "xp_value": word_obj["xp_value"],
-        "base_xp": word_obj["xp_value"],
-        "max_lives": 6,
-        "vietnamese_translation": word_obj.get("vietnamese_translation"),
+        "word": fb_word["word"],
+        "category": fb_word["category"],
+        "category_label": _hangman_topic_vi(fb_word["category"]),
+        "topic": fb_word["category"],
+        "difficulty_tier": norm_diff or "mixed",
+        "hint": formatted_fb_hint,
+        "definition": fb_word["definition"],
+        "example_sentence": fb_word.get("example_sentence"),
+        "letter_count": fb_word["letter_count"],
+        "xp_value": fb_word["xp_value"],
+        "base_xp": fb_word["xp_value"],
+        "max_lives": max_lives,
+        "vietnamese_translation": fb_word.get("vietnamese_translation"),
         "hints": {
-            "hint1_free": word_obj["hint"],
+            "hint1_free": formatted_fb_hint,
             "hint2_xp_cost": hint2_cost,
-            "hint2_definition": word_obj["definition"],
+            "hint2_definition": fb_word["definition"],
             "hint3_xp_cost": hint3_cost,
         },
-        "cefr_level": word_obj["cefr_level"],
+        "cefr_level": fb_word["cefr_level"],
     }
+    session_id_value = None
+    if create_session:
+        session = await _create_game_session_safe(
+            db,
+            caps=caps,
+            user_id=current_user.id,
+            game_type="hangman",
+            cefr_level=fb_word["cefr_level"],
+            category=fb_word["category"],
+            expected_items=[
+                {
+                    "id": fallback_word_id,
+                    "word": fb_word["word"],
+                    "cefr_level": fb_word["cefr_level"],
+                    "category": fb_word["category"],
+                    "answer": fb_word["word"],
+                    "xp_value": fb_word["xp_value"],
+                    "explanation": _vocabulary_explanation(
+                        word=fb_word["word"],
+                        definition=fb_word["definition"],
+                        example=fb_word.get("example_sentence"),
+                        translation=fb_word.get("vietnamese_translation"),
+                        cefr_level=fb_word["cefr_level"],
+                        category=fb_word["category"],
+                        game_type="hangman",
+                        source_type="ai_generated",
+                    ),
+                }
+            ],
+            session_metadata={
+                "hint_costs": [hint2_cost, hint3_cost],
+                "max_lives": max_lives,
+                "topic": fb_word["category"],
+                "difficulty_tier": norm_diff or "mixed",
+                "round_mode": mode,
+                "source_session_id": str(source_session_id) if source_session_id else None,
+            },
+            content_snapshot=snapshot,
+        )
+        await _persist_round_columns(
+            db,
+            session=session,
+            round_mode=mode,
+            source_session_id=source_session_id,
+            caps=caps,
+        )
+        session_id_value = _session_id(session)
+
+    return {
+        "session_id": session_id_value,
+        "read_only": not create_session,
+        **snapshot,
+        "round_mode": mode,
+        "source_session_id": str(source_session_id) if source_session_id else None,
+        "eligible_pool_count": len(fb_pool),
+        "unseen_pool_count": len(fb_pool),
+        "pool_exhausted": False,
+        "pool_notice": topic_notice,
+        "mix_breakdown": {"new": 1, "review": 0, "mastered": 0},
+    }
+
+
+@router.get("/hangman")
+async def get_hangman_word(
+    level: Optional[str] = Query(None, description="CEFR level (A1-C2)"),
+    category: Optional[str] = Query(None, description="Optional category filter"),
+    topic: Optional[str] = Query(None, description="Optional topic/category filter"),
+    difficulty: Optional[GrammarDifficultyTier] = Query(None, description="Difficulty tier: easy | medium | hard"),
+    mode: GameRoundMode = Query("new", description="Round mode: new | replay | review"),
+    source_session_id: Optional[uuid.UUID] = Query(None, description="Prior session ID for replay/review"),
+    word_ids: Optional[str] = Query(None, description="Comma-separated word IDs for replay/review"),
+    exclude_ids: Optional[str] = Query(None, description="Comma-separated word IDs/words to exclude"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Read-only preview of a single word for Hangman (never creates game_sessions)."""
+    return await _handle_hangman_word(
+        level=level,
+        category=category,
+        topic=topic,
+        difficulty=difficulty,
+        mode=mode,
+        source_session_id=source_session_id,
+        word_ids=word_ids,
+        exclude_ids=exclude_ids,
+        db=db,
+        current_user=current_user,
+        create_session=False,
+    )
+
+
+@router.post("/hangman")
+async def start_hangman_session(
+    level: Optional[str] = Query(None, description="CEFR level (A1-C2)"),
+    category: Optional[str] = Query(None, description="Optional category filter"),
+    topic: Optional[str] = Query(None, description="Optional topic/category filter"),
+    difficulty: Optional[GrammarDifficultyTier] = Query(None, description="Difficulty tier: easy | medium | hard"),
+    mode: GameRoundMode = Query("new", description="Round mode: new | replay | review"),
+    source_session_id: Optional[uuid.UUID] = Query(None, description="Prior session ID for replay/review"),
+    word_ids: Optional[str] = Query(None, description="Comma-separated word IDs for replay/review"),
+    exclude_ids: Optional[str] = Query(None, description="Comma-separated word IDs/words to exclude"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a stateful Hangman session with persistent smart rotation."""
+    return await _handle_hangman_word(
+        level=level,
+        category=category,
+        topic=topic,
+        difficulty=difficulty,
+        mode=mode,
+        source_session_id=source_session_id,
+        word_ids=word_ids,
+        exclude_ids=exclude_ids,
+        db=db,
+        current_user=current_user,
+        create_session=True,
+    )
 
 
 # ============================================================================
 # Game 5: Fill in the Blank
 # ============================================================================
 
-@router.get("/fill-blank")
-async def get_fill_blank(
-    level: str = Query("A1", description="CEFR level (A1-C2)"),
-    count: int = Query(8, ge=3, le=15, description="Number of questions"),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Get fill-in-the-blank questions from the hardcoded grammar question bank.
+def _infer_fill_blank_topic(q: dict) -> str:
+    if q.get("topic"):
+        return str(q["topic"])
+    from app.services.game_explanation_service import _infer_topic
+    return _infer_topic(q.get("sentence", ""), q.get("grammar_tip", ""), None)
 
-    Questions are organized by CEFR level:
-      A1 → present simple, to be, possessives
-      A2 → past simple, going to
-      B1 → present perfect, modals
-      B2 → passive, conditionals
 
-    Each question has a sentence with a '___' placeholder, four shuffled
-    answer choices, the correct answer as a string, and a grammar tip.
+def _question_explanation_from_item(
+    q: dict,
+    *,
+    prompt_text: str,
+    shuffled_options: list[str],
+    topic: str | None,
+    cefr_level: str,
+) -> dict:
+    raw_exp = q.get("explanation")
+    exp_dict = raw_exp if isinstance(raw_exp, dict) else {}
+    rule = str(
+        q.get("grammar_tip")
+        or (raw_exp if isinstance(raw_exp, str) else "")
+        or q.get("explanation_vi")
+        or exp_dict.get("grammar_rule")
+        or ""
+    ).strip()
+    return _choice_explanation(
+        prompt=prompt_text,
+        options=shuffled_options,
+        correct_answer=q["correct_answer"],
+        rule=rule,
+        topic=topic,
+        cefr_level=cefr_level,
+        vietnamese_translation=q.get("prompt_vi") or exp_dict.get("vietnamese_meaning"),
+        accepted_answers=q.get("accepted_answers"),
+        source_type=str(q.get("source_type") or "verified_authored"),
+        usage_context=exp_dict.get("usage_context"),
+        alternatives=exp_dict.get("alternatives") if isinstance(exp_dict.get("alternatives"), list) else None,
+        common_mistakes=exp_dict.get("common_mistakes") if isinstance(exp_dict.get("common_mistakes"), list) else None,
+        memory_tip=exp_dict.get("memory_tip"),
+        bilingual_examples=exp_dict.get("bilingual_examples") if isinstance(exp_dict.get("bilingual_examples"), list) else None,
+        grammar_rule_override=exp_dict.get("grammar_rule"),
+    )
 
-    No AI or DB queries needed — fully offline capable.
-    """
-    # Graceful fallback for unsupported or missing level
-    pool = FILL_BLANK_BANK.get(level) or FILL_BLANK_BANK.get("B1", [])
 
-    selected = random.sample(pool, min(count, len(pool)))
-
-    questions: List[dict] = []
-    for i, q in enumerate(selected, start=1):
-        shuffled_options = q["options"].copy()
-        random.shuffle(shuffled_options)
-        explanation_detail = _choice_explanation(
-            prompt=q["sentence"],
-            options=shuffled_options,
-            correct_answer=q["correct_answer"],
-            rule=q["grammar_tip"],
+async def _handle_fill_blank(
+    *,
+    level: Optional[str],
+    count: int,
+    mode: GameRoundMode,
+    source_session_id: Optional[uuid.UUID],
+    word_ids: Optional[str],
+    exclude_ids: Optional[str] = None,
+    topic: Optional[str] = None,
+    difficulty: Optional[GrammarDifficultyTier] = None,
+    db: AsyncSession,
+    current_user: User,
+    create_session: bool,
+) -> dict:
+    caps = await detect_game_schema_capabilities(db)
+    source_session = await _load_source_session(
+        db, source_session_id=source_session_id, user_id=current_user.id
+    )
+    if mode == "replay" and source_session is not None:
+        return await _clone_session_for_replay(
+            db,
+            source_session=source_session,
+            expected_game_type="fill_blank",
+            user_id=current_user.id,
+            caps=caps,
+            create_session=create_session,
         )
+    resolved_level, norm_topic, norm_diff = _resolve_round_filters(
+        level=level,
+        topic=topic,
+        difficulty=difficulty,
+        mode=mode,
+        source_session=source_session,
+        default_level="A1",
+    )
+    norm_level = resolved_level if resolved_level in FILL_BLANK_BANK else "B1"
 
-        questions.append({
-            "id": i,
-            "sentence": q["sentence"],
-            "options": shuffled_options,
-            "correct_answer": q["correct_answer"],
-            "grammar_tip": q["grammar_tip"],
-            "explanation": explanation_detail["summary"],
-            "explanation_detail": explanation_detail,
-            "cefr_level": q["cefr_level"],
-        })
+    static_items = list(FILL_BLANK_BANK[norm_level])
+    topic_notice: str | None = None
+    pool = await load_eligible_question_pool(
+        db,
+        game_type="fill_blank",
+        cefr_level=norm_level,
+        static_items=static_items,
+        topic=norm_topic,
+        difficulty=norm_diff,
+    )
+    if norm_topic and not pool:
+        pool = await load_eligible_question_pool(
+            db,
+            game_type="fill_blank",
+            cefr_level=norm_level,
+            static_items=static_items,
+            topic=None,
+            difficulty=norm_diff,
+        )
+        topic_notice = f"Chủ đề '{topic}' chưa có câu riêng ở cấp độ {norm_level}; đang hiển thị toàn bộ bộ câu hỏi {norm_level}."
 
-    session = await create_game_session(
+    requested_word_ids = parse_word_ids_param(word_ids)
+    excluded_word_ids = parse_word_ids_param(exclude_ids)
+    selection = await select_questions_for_round(
         db,
         user_id=current_user.id,
         game_type="fill_blank",
-        cefr_level=level,
-        expected_items=[
-            {
-                "id": str(question["id"]),
-                "answer": question["correct_answer"],
-                "xp_value": XP_BY_LEVEL.get(level, 15),
-                "explanation": question["explanation_detail"],
-            }
-            for question in questions
-        ],
-        content_snapshot={
-            "game": "fill_blank",
-            "cefr_level": level,
-            "timer_seconds_per_question": 15,
-            "total_xp": len(questions) * XP_BY_LEVEL.get(level, 15),
-            "questions": questions,
-            "total": len(questions),
-        },
+        pool=pool,
+        count=count,
+        prompt_fn=lambda q: str(q["sentence"]),
+        mode=mode,
+        source_session=source_session,
+        word_ids=requested_word_ids or None,
+        exclude_ids=excluded_word_ids or None,
+        caps=caps,
     )
 
-    return {
-        "session_id": _session_id(session),
+    resolved_tier = norm_diff or "mixed"
+    timer_per_q = 18 if norm_diff == "easy" else (12 if norm_diff == "hard" else 15)
+    public_questions: List[dict] = []
+    expected_items: List[dict] = []
+    for i, q in enumerate(selection.selected, start=1):
+        shuffled_options = q["options"].copy()
+        random.shuffle(shuffled_options)
+        q_topic = _infer_fill_blank_topic(q)
+        q_cefr = str(q.get("cefr_level") or norm_level).upper()
+        q_tier = str(q.get("difficulty_tier") or norm_diff or "medium")
+        explanation_detail = _question_explanation_from_item(
+            q,
+            prompt_text=q["sentence"],
+            shuffled_options=shuffled_options,
+            topic=q_topic,
+            cefr_level=q_cefr,
+        )
+        q_key = stable_question_key("fill_blank", q["sentence"])
+        public_questions.append({
+            "id": i,
+            "question_key": q_key,
+            "sentence": q["sentence"],
+            "options": shuffled_options,
+            "topic": q_topic,
+            "cefr_level": q_cefr,
+            "difficulty_tier": q_tier,
+        })
+        expected_items.append({
+            "id": str(i),
+            "question_key": q_key,
+            "prompt": q["sentence"],
+            "answer": q["correct_answer"],
+            "accepted_answers": explanation_detail["accepted_answers"],
+            "xp_value": XP_BY_LEVEL.get(norm_level, 15),
+            "topic": q_topic,
+            "cefr_level": q_cefr,
+            "difficulty_tier": q_tier,
+            "explanation": explanation_detail,
+        })
+
+    snapshot = {
         "game": "fill_blank",
-        "cefr_level": level,
-        "timer_seconds_per_question": 15,
-        "total_xp": len(questions) * XP_BY_LEVEL.get(level, 15),
-        "questions": questions,
-        "total": len(questions),
+        "cefr_level": norm_level,
+        "topic": norm_topic or "mixed",
+        "difficulty_tier": resolved_tier,
+        "timer_seconds_per_question": timer_per_q,
+        "total_xp": len(public_questions) * XP_BY_LEVEL.get(norm_level, 15),
+        "questions": public_questions,
+        "total": len(public_questions),
     }
+    session_id_value: str | None = None
+    if create_session:
+        session = await _create_game_session_safe(
+            db,
+            caps=caps,
+            user_id=current_user.id,
+            game_type="fill_blank",
+            cefr_level=norm_level,
+            category=norm_topic,
+            expected_items=expected_items,
+            session_metadata={
+                "topic": norm_topic or "mixed",
+                "difficulty_tier": resolved_tier,
+                "round_mode": mode,
+                "source_session_id": str(source_session_id) if source_session_id else None,
+            },
+            content_snapshot=snapshot,
+        )
+        await _persist_round_columns(
+            db,
+            session=session,
+            round_mode=mode,
+            source_session_id=source_session_id,
+            caps=caps,
+        )
+        session_id_value = _session_id(session)
+
+    return {
+        "session_id": session_id_value,
+        "read_only": not create_session,
+        **snapshot,
+        "round_mode": mode,
+        "source_session_id": str(source_session_id) if source_session_id else None,
+        "eligible_pool_count": selection.eligible_pool_count,
+        "unseen_pool_count": selection.unseen_pool_count,
+        "pool_exhausted": selection.pool_exhausted,
+        "pool_notice": topic_notice or selection.pool_notice,
+        "mix_breakdown": selection.mix_breakdown,
+    }
+
+
+@router.get("/fill-blank")
+async def get_fill_blank(
+    level: Optional[str] = Query(None, description="CEFR level (A1-C2)"),
+    count: int = Query(8, ge=3, le=15, description="Number of questions"),
+    mode: GameRoundMode = Query("new", description="Round mode: new | replay | review"),
+    source_session_id: Optional[uuid.UUID] = Query(None, description="Prior session ID for replay/review"),
+    word_ids: Optional[str] = Query(None, description="Optional comma-separated item IDs"),
+    exclude_ids: Optional[str] = Query(None, description="Optional comma-separated item IDs/prompts to exclude"),
+    topic: Optional[str] = Query(None, description="Optional grammar topic filter"),
+    difficulty: Optional[GrammarDifficultyTier] = Query(None, description="Difficulty tier: easy | medium | hard"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Read-only preview of fill-in-the-blank questions without leaking answers/explanations."""
+    return await _handle_fill_blank(
+        level=level,
+        count=count,
+        mode=mode,
+        source_session_id=source_session_id,
+        word_ids=word_ids,
+        exclude_ids=exclude_ids,
+        topic=topic,
+        difficulty=difficulty,
+        db=db,
+        current_user=current_user,
+        create_session=False,
+    )
+
+
+@router.post("/fill-blank")
+async def start_fill_blank_session(
+    level: Optional[str] = Query(None, description="CEFR level (A1-C2)"),
+    count: int = Query(8, ge=3, le=15, description="Number of questions"),
+    mode: GameRoundMode = Query("new", description="Round mode: new | replay | review"),
+    source_session_id: Optional[uuid.UUID] = Query(None, description="Prior session ID for replay/review"),
+    word_ids: Optional[str] = Query(None, description="Optional comma-separated item IDs"),
+    exclude_ids: Optional[str] = Query(None, description="Optional comma-separated item IDs/prompts to exclude"),
+    topic: Optional[str] = Query(None, description="Optional grammar topic filter"),
+    difficulty: Optional[GrammarDifficultyTier] = Query(None, description="Difficulty tier: easy | medium | hard"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a stateful Fill in the Blank session without leaking answers/explanations."""
+    return await _handle_fill_blank(
+        level=level,
+        count=count,
+        mode=mode,
+        source_session_id=source_session_id,
+        word_ids=word_ids,
+        exclude_ids=exclude_ids,
+        topic=topic,
+        difficulty=difficulty,
+        db=db,
+        current_user=current_user,
+        create_session=True,
+    )
 
 
 # ============================================================================
 # Game 6: Grammar Quiz
 # ============================================================================
 
+async def _handle_grammar_quiz(
+    *,
+    level: Optional[str],
+    topic: Optional[str],
+    difficulty: Optional[GrammarDifficultyTier],
+    count: int,
+    mode: GameRoundMode,
+    source_session_id: Optional[uuid.UUID],
+    word_ids: Optional[str],
+    exclude_ids: Optional[str] = None,
+    db: AsyncSession,
+    current_user: User,
+    create_session: bool,
+) -> dict:
+    caps = await detect_game_schema_capabilities(db)
+    source_session = await _load_source_session(
+        db, source_session_id=source_session_id, user_id=current_user.id
+    )
+    if mode == "replay" and source_session is not None:
+        return await _clone_session_for_replay(
+            db,
+            source_session=source_session,
+            expected_game_type="grammar_quiz",
+            user_id=current_user.id,
+            caps=caps,
+            create_session=create_session,
+        )
+    resolved_level, norm_topic, norm_diff = _resolve_round_filters(
+        level=level,
+        topic=topic,
+        difficulty=difficulty,
+        mode=mode,
+        source_session=source_session,
+        default_level="A1",
+    )
+    norm_level = resolved_level if resolved_level in GRAMMAR_QUIZ_BANK else "B1"
+
+    static_items = list(GRAMMAR_QUIZ_BANK[norm_level])
+    base_pool = await load_eligible_question_pool(
+        db,
+        game_type="grammar_quiz",
+        cefr_level=norm_level,
+        static_items=static_items,
+        topic=None,
+        difficulty=norm_diff,
+    )
+    if norm_diff:
+        base_pool = [q for q in base_pool if q.get("difficulty_tier") == norm_diff]
+        if not base_pool:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Insufficient grammar questions for difficulty tier '{norm_diff}' at level '{norm_level}'",
+            )
+
+    topic_notice: str | None = None
+    pool = base_pool
+    if norm_topic:
+        filtered = await load_eligible_question_pool(
+            db,
+            game_type="grammar_quiz",
+            cefr_level=norm_level,
+            static_items=static_items,
+            topic=norm_topic,
+            difficulty=norm_diff,
+        )
+        if norm_diff:
+            filtered = [q for q in filtered if q.get("difficulty_tier") == norm_diff]
+        if filtered:
+            pool = filtered
+        else:
+            topic_notice = f"Chủ đề '{topic}' chưa có câu riêng ở cấp độ {norm_level}; đang hiển thị toàn bộ bộ câu hỏi {norm_level}."
+
+    requested_word_ids = parse_word_ids_param(word_ids)
+    excluded_word_ids = parse_word_ids_param(exclude_ids)
+    selection = await select_questions_for_round(
+        db,
+        user_id=current_user.id,
+        game_type="grammar_quiz",
+        pool=pool,
+        count=count,
+        prompt_fn=lambda q: str(q["question"]),
+        mode=mode,
+        source_session=source_session,
+        word_ids=requested_word_ids or None,
+        exclude_ids=excluded_word_ids or None,
+        caps=caps,
+    )
+    timer_seconds = GRAMMAR_TIMER_BY_TIER.get(norm_diff or "medium", 12)
+    resolved_tier = norm_diff or "mixed"
+
+    public_questions: List[dict] = []
+    expected_items: List[dict] = []
+    for i, q in enumerate(selection.selected, start=1):
+        shuffled_options = q["options"].copy()
+        random.shuffle(shuffled_options)
+        q_topic = str(q.get("topic") or "general")
+        q_cefr = str(q.get("cefr_level") or norm_level).upper()
+        q_tier = str(q.get("difficulty_tier") or norm_diff or "medium")
+        explanation_detail = _question_explanation_from_item(
+            q,
+            prompt_text=q["question"],
+            shuffled_options=shuffled_options,
+            topic=q_topic,
+            cefr_level=q_cefr,
+        )
+        q_key = stable_question_key("grammar_quiz", q["question"])
+        public_questions.append({
+            "id": i,
+            "question_key": q_key,
+            "question": q["question"],
+            "options": shuffled_options,
+            "topic": q_topic,
+            "cefr_level": q_cefr,
+            "difficulty_tier": q_tier,
+        })
+        expected_items.append({
+            "id": str(i),
+            "question_key": q_key,
+            "prompt": q["question"],
+            "answer": q["correct_answer"],
+            "accepted_answers": explanation_detail["accepted_answers"],
+            "xp_value": XP_BY_LEVEL.get(norm_level, 15),
+            "topic": q_topic,
+            "cefr_level": q_cefr,
+            "difficulty_tier": q_tier,
+            "explanation": explanation_detail,
+        })
+
+    snapshot = {
+        "game": "grammar_quiz",
+        "cefr_level": norm_level,
+        "topic": norm_topic or "mixed",
+        "difficulty_tier": resolved_tier,
+        "timer_seconds_per_question": timer_seconds,
+        "total_xp": len(public_questions) * XP_BY_LEVEL.get(norm_level, 15),
+        "questions": public_questions,
+        "total": len(public_questions),
+    }
+    session_id_value: str | None = None
+    if create_session:
+        session = await _create_game_session_safe(
+            db,
+            caps=caps,
+            user_id=current_user.id,
+            game_type="grammar_quiz",
+            cefr_level=norm_level,
+            category=norm_topic,
+            expected_items=expected_items,
+            session_metadata={
+                "topic": norm_topic or "mixed",
+                "difficulty_tier": resolved_tier,
+                "round_mode": mode,
+                "source_session_id": str(source_session_id) if source_session_id else None,
+            },
+            content_snapshot=snapshot,
+        )
+        await _persist_round_columns(
+            db,
+            session=session,
+            round_mode=mode,
+            source_session_id=source_session_id,
+            caps=caps,
+        )
+        session_id_value = _session_id(session)
+
+    return {
+        "session_id": session_id_value,
+        "read_only": not create_session,
+        **snapshot,
+        "round_mode": mode,
+        "source_session_id": str(source_session_id) if source_session_id else None,
+        "eligible_pool_count": selection.eligible_pool_count,
+        "unseen_pool_count": selection.unseen_pool_count,
+        "pool_exhausted": selection.pool_exhausted,
+        "pool_notice": topic_notice or selection.pool_notice,
+        "mix_breakdown": selection.mix_breakdown,
+    }
+
+
 @router.get("/grammar-quiz")
 async def get_grammar_quiz(
-    level: str = Query("A1", description="CEFR level (A1-C2)"),
+    level: Optional[str] = Query(None, description="CEFR level (A1-C2)"),
     topic: Optional[str] = Query(None, description="Grammar topic filter (optional)"),
     difficulty: Optional[GrammarDifficultyTier] = Query(
         None,
         description="Difficulty tier (easy, medium, hard) — distinct from CEFR level",
     ),
     count: int = Query(10, ge=3, le=15, description="Number of questions"),
+    mode: GameRoundMode = Query("new", description="Round mode: new | replay | review"),
+    source_session_id: Optional[uuid.UUID] = Query(None, description="Prior session ID for replay/review"),
+    word_ids: Optional[str] = Query(None, description="Optional comma-separated item IDs"),
+    exclude_ids: Optional[str] = Query(None, description="Optional comma-separated item IDs/prompts to exclude"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Get grammar quiz questions from the hardcoded question bank.
-
-    Questions are organized by CEFR level, grammar topic, and difficulty tier
-    (easy | medium | hard). When difficulty is specified, filtering is strict
-    with no cross-tier fallback.
-    """
-    pool = GRAMMAR_QUIZ_BANK.get(level) or GRAMMAR_QUIZ_BANK.get("B1", [])
-
-    if difficulty:
-        pool = [q for q in pool if q.get("difficulty_tier") == difficulty]
-        if not pool:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                f"Insufficient grammar questions for difficulty tier '{difficulty}' at level '{level}'",
-            )
-
-    # Filter by topic; fall back to full (tier-filtered) pool if topic produces no results
-    if topic:
-        filtered = [q for q in pool if q.get("topic") == topic]
-        if filtered:
-            pool = filtered
-
-    selected = random.sample(pool, min(count, len(pool)))
-    timer_seconds = GRAMMAR_TIMER_BY_TIER.get(difficulty or "medium", 12)
-    resolved_tier = difficulty or "mixed"
-
-    questions: List[dict] = []
-    for i, q in enumerate(selected, start=1):
-        shuffled_options = q["options"].copy()
-        random.shuffle(shuffled_options)
-        explanation_detail = _choice_explanation(
-            prompt=q["question"],
-            options=shuffled_options,
-            correct_answer=q["correct_answer"],
-            rule=q["explanation"],
-        )
-
-        questions.append({
-            "id": i,
-            "question": q["question"],
-            "options": shuffled_options,
-            "correct_answer": q["correct_answer"],
-            "explanation": q["explanation"],
-            "explanation_detail": explanation_detail,
-            "topic": q["topic"],
-            "cefr_level": q["cefr_level"],
-            "difficulty_tier": q["difficulty_tier"],
-        })
-
-    session = await create_game_session(
-        db,
-        user_id=current_user.id,
-        game_type="grammar_quiz",
-        cefr_level=level,
-        expected_items=[
-            {
-                "id": str(question["id"]),
-                "answer": question["correct_answer"],
-                "xp_value": XP_BY_LEVEL.get(level, 15),
-                "topic": question["topic"],
-                "difficulty_tier": question["difficulty_tier"],
-                "explanation": question["explanation_detail"],
-            }
-            for question in questions
-        ],
-        session_metadata={
-            "topic": topic or "mixed",
-            "difficulty_tier": resolved_tier,
-        },
-        content_snapshot={
-            "game": "grammar_quiz",
-            "cefr_level": level,
-            "topic": topic or "mixed",
-            "difficulty_tier": resolved_tier,
-            "timer_seconds_per_question": timer_seconds,
-            "total_xp": len(questions) * XP_BY_LEVEL.get(level, 15),
-            "questions": questions,
-            "total": len(questions),
-        },
+    """Read-only preview of grammar quiz questions without leaking answers/explanations."""
+    return await _handle_grammar_quiz(
+        level=level,
+        topic=topic,
+        difficulty=difficulty,
+        count=count,
+        mode=mode,
+        source_session_id=source_session_id,
+        word_ids=word_ids,
+        exclude_ids=exclude_ids,
+        db=db,
+        current_user=current_user,
+        create_session=False,
     )
 
-    return {
-        "session_id": _session_id(session),
-        "game": "grammar_quiz",
-        "cefr_level": level,
-        "topic": topic or "mixed",
-        "difficulty_tier": resolved_tier,
-        "timer_seconds_per_question": timer_seconds,
-        "total_xp": len(questions) * XP_BY_LEVEL.get(level, 15),
-        "questions": questions,
-        "total": len(questions),
-    }
+
+@router.post("/grammar-quiz")
+async def start_grammar_quiz_session(
+    level: Optional[str] = Query(None, description="CEFR level (A1-C2)"),
+    topic: Optional[str] = Query(None, description="Grammar topic filter (optional)"),
+    difficulty: Optional[GrammarDifficultyTier] = Query(
+        None,
+        description="Difficulty tier (easy, medium, hard) — distinct from CEFR level",
+    ),
+    count: int = Query(10, ge=3, le=15, description="Number of questions"),
+    mode: GameRoundMode = Query("new", description="Round mode: new | replay | review"),
+    source_session_id: Optional[uuid.UUID] = Query(None, description="Prior session ID for replay/review"),
+    word_ids: Optional[str] = Query(None, description="Optional comma-separated item IDs"),
+    exclude_ids: Optional[str] = Query(None, description="Optional comma-separated item IDs/prompts to exclude"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a stateful Grammar Quiz session without leaking answers/explanations."""
+    return await _handle_grammar_quiz(
+        level=level,
+        topic=topic,
+        difficulty=difficulty,
+        count=count,
+        mode=mode,
+        source_session_id=source_session_id,
+        word_ids=word_ids,
+        exclude_ids=exclude_ids,
+        db=db,
+        current_user=current_user,
+        create_session=True,
+    )
 
 
 # ============================================================================
@@ -2029,6 +3524,10 @@ async def get_grammar_quiz(
 
 @router.get(
     "/sessions/{session_id}",
+    response_model=GameSessionProgressResponse,
+)
+@router.get(
+    "/sessions/{session_id}/progress",
     response_model=GameSessionProgressResponse,
 )
 async def get_game_session_progress(
@@ -2075,12 +3574,20 @@ async def get_game_session_progress(
         if _game_session_expired(session)
         else "in_progress"
     )
+    raw_content = session_data.get("content_snapshot") or {}
+    public_content = (
+        raw_content
+        if session.completed_at is not None
+        else _sanitize_content_for_in_progress(raw_content)
+    )
     return GameSessionProgressResponse(
         session_id=str(session.id),
         game_type=session.game_type,
         cefr_level=session.cefr_level,
+        round_mode=_resolve_session_round_mode(session),
+        source_session_id=_resolve_session_source_id(session),
         status=progress_status,
-        content=session_data.get("content_snapshot") or {},
+        content=public_content,
         answers=progress_answers,
     )
 
@@ -2163,6 +3670,7 @@ async def save_game_answer(
         already_submitted=False,
     )
 
+
 @router.post(
     "/sessions/{session_id}/complete",
     response_model=GameSessionCompleteResponse,
@@ -2188,40 +3696,105 @@ async def complete_game_session(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This game session belongs to another user.",
         )
-    if session.completed_at is not None and session.xp_awarded:
+
+    round_mode = _resolve_session_round_mode(session)
+    caps = await detect_game_schema_capabilities(db)
+
+    if session.completed_at is not None and round_mode == "replay":
+        sdata = session.session_data or {}
+        score_result = sdata.get("score_result") or {}
+        total_q = session.total_questions or 0
+        correct_q = session.correct_answers or 0
+        acc = score_result.get(
+            "accuracy",
+            round(100.0 * correct_q / total_q, 1) if total_q else 0.0,
+        )
+        return GameSessionCompleteResponse(
+            session_id=str(session.id),
+            game_type=session.game_type,
+            correct_count=correct_q,
+            total_count=total_q,
+            raw_xp=score_result.get("raw_xp", 0),
+            penalties=score_result.get("penalties", 0),
+            base_xp=score_result.get("base_xp", 0),
+            xp_awarded=0,
+            gems_awarded=0,
+            accuracy=acc,
+            round_mode="replay",
+            award_status="replay_no_reward",
+            duration_seconds=session.duration_seconds or 0,
+            xp_result=None,
+            encountered_words=sdata.get("encountered_words") or [],
+            review_words=sdata.get("review_words") or [],
+        )
+
+    if session.completed_at is not None and (
+        session.xp_awarded
+        or (round_mode != "replay" and session.xp_earned == 0)
+    ):
         existing_award = await get_existing_xp_award(
             db=db,
             user=current_user,
             source="game",
             source_id=str(session.id),
         )
-        if existing_award is None:
+        if existing_award is None and session.xp_awarded:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Completed game session has no XP transaction.",
             )
-        score_result = (session.session_data or {}).get("score_result") or {}
+        sdata = session.session_data or {}
+        score_result = sdata.get("score_result") or {}
+        total_q = session.total_questions or 0
+        correct_q = session.correct_answers or 0
+        acc = score_result.get(
+            "accuracy",
+            round(100.0 * correct_q / total_q, 1) if total_q else 0.0,
+        )
         return GameSessionCompleteResponse(
             session_id=str(session.id),
             game_type=session.game_type,
-            correct_count=session.correct_answers or 0,
-            total_count=session.total_questions or 0,
+            correct_count=correct_q,
+            total_count=total_q,
             raw_xp=score_result.get("raw_xp", session.xp_earned or 0),
             penalties=score_result.get("penalties", 0),
             base_xp=score_result.get(
                 "base_xp",
-                existing_award.base_xp,
+                existing_award.base_xp if existing_award else 0,
             ),
-            xp_awarded=existing_award.xp_awarded,
+            xp_awarded=existing_award.xp_awarded if existing_award else 0,
+            gems_awarded=int(score_result.get("gems_awarded", 0) or 0),
+            accuracy=acc,
+            round_mode=round_mode,
             award_status="already_awarded",
             duration_seconds=session.duration_seconds or 0,
-            xp_result=existing_award.to_dict(),
+            xp_result=existing_award.to_dict() if existing_award else None,
+            encountered_words=sdata.get("encountered_words") or [],
+            review_words=sdata.get("review_words") or [],
         )
     if session.completed_at is not None or session.xp_awarded:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Game session is in an inconsistent completion state.",
         )
+
+    if (
+        body.round_completion_key
+        and caps.has_session_integrity_cols
+        and is_real_async_db(db)
+    ):
+        dup = await db.execute(
+            select(GameSession.id).where(
+                GameSession.user_id == current_user.id,
+                GameSession.round_completion_key == body.round_completion_key,
+            )
+        )
+        dup_id = dup.scalar_one_or_none()
+        if dup_id is not None and dup_id != session.id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This round_completion_key has already been used.",
+            )
 
     started_at = session.started_at or session.created_at
     if started_at.tzinfo is None:
@@ -2287,39 +3860,149 @@ async def complete_game_session(
     submitted_by_id = {
         answer["id"].strip(): answer["answer"] for answer in effective_answers
     }
+    accuracy = (
+        round(100.0 * score.correct_count / score.total_count, 1)
+        if score.total_count > 0
+        else 0.0
+    )
+
+    encountered_words: list[dict] = []
+    review_words: list[dict] = []
+    if is_real_async_db(db):
+        encountered_words, review_words = await record_session_encounters(
+            db,
+            user_id=current_user.id,
+            session_id=session.id,
+            game_type=session.game_type,
+            round_mode=round_mode,
+            cefr_level=session.cefr_level,
+            expected_items=expected_items,
+            submitted_by_id=submitted_by_id,
+            item_xp_awarded=(round_mode != "replay"),
+            caps=caps,
+        )
+    else:
+        for expected in expected_items:
+            iid = str(expected["id"]).strip()
+            is_ok = iid not in score.incorrect_ids
+            summary = {
+                "item_id": iid,
+                "word": str(expected.get("word") or expected.get("answer") or ""),
+                "vietnamese_translation": (expected.get("explanation") or {}).get("vietnamese_translation"),
+                "cefr_level": expected.get("cefr_level") or session.cefr_level,
+                "is_correct": is_ok,
+                "knowledge_state": "learning" if is_ok else "unknown",
+            }
+            encountered_words.append(summary)
+            if not is_ok:
+                review_words.append(summary)
+
+    # Replay mode: record non-farming logs accurately, award 0 XP and 0 Gems
+    if round_mode == "replay":
+        session.score = score.correct_count
+        session.correct_answers = score.correct_count
+        session.total_questions = score.total_count
+        session.duration_seconds = duration_seconds
+        session.xp_earned = 0
+        session.xp_awarded = False
+        session.completed_at = completed_at
+        session.session_data = {
+            **session_data,
+            "submitted_answers": effective_answers,
+            "client_duration_seconds": body.client_duration_seconds,
+            "hints_used": body.hints_used,
+            "round_completion_key": body.round_completion_key,
+            "encountered_words": encountered_words,
+            "review_words": review_words,
+            "score_result": {
+                "raw_xp": score.raw_xp,
+                "penalties": score.penalties,
+                "base_xp": 0,
+                "gems_awarded": 0,
+                "accuracy": accuracy,
+            },
+        }
+        if caps.has_session_integrity_cols and is_real_async_db(db):
+            await db.execute(
+                update(GameSession)
+                .where(GameSession.id == session.id)
+                .values(
+                    round_mode="replay",
+                    round_completion_key=body.round_completion_key,
+                    gems_awarded=0,
+                )
+            )
+        try:
+            await db.commit()
+        except IntegrityError as exc:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Duplicate round completion key.",
+            ) from exc
+
+        return GameSessionCompleteResponse(
+            session_id=str(session.id),
+            game_type=session.game_type,
+            correct_count=score.correct_count,
+            total_count=score.total_count,
+            raw_xp=score.raw_xp,
+            penalties=score.penalties,
+            base_xp=0,
+            xp_awarded=0,
+            gems_awarded=0,
+            accuracy=accuracy,
+            round_mode="replay",
+            award_status="replay_no_reward",
+            duration_seconds=duration_seconds,
+            xp_result=None,
+            encountered_words=encountered_words,
+            review_words=review_words,
+        )
+
+    # Normal ("new") or "review" round: record lapses + atomically award XP & fair Gems
     for expected in expected_items:
         item_id = str(expected["id"]).strip()
         if item_id in score.incorrect_ids:
             submitted_answer = submitted_by_id[item_id]
             expected_answer = expected["answer"]
-            await record_learner_error(
-                db,
-                user_id=current_user.id,
-                source="game",
-                is_correct=False,
-                submitted_answer=submitted_answer,
-                correct_answer=str(expected_answer or ""),
-                context={
-                    "game_type": session.game_type,
-                    "session_id": str(session.id),
-                },
-            )
-            if session.game_type in {
-                "word_scramble",
-                "spelling_bee",
-                "matching",
-                "hangman",
-            }:
-                await record_game_vocab_lapse(
-                    db,
-                    user_id=current_user.id,
-                    game_word_id=str(expected["id"]),
-                )
-            elif session.game_type == "grammar_quiz" and expected.get("topic"):
-                await record_game_grammar_lapse(
-                    db,
-                    user_id=current_user.id,
-                    topic=expected["topic"],
+            try:
+                async with db.begin_nested():
+                    await record_learner_error(
+                        db,
+                        user_id=current_user.id,
+                        source="game",
+                        is_correct=False,
+                        submitted_answer=submitted_answer,
+                        correct_answer=str(expected_answer or ""),
+                        context={
+                            "game_type": session.game_type,
+                            "session_id": str(session.id),
+                        },
+                    )
+                    if session.game_type in {
+                        "word_scramble",
+                        "spelling_bee",
+                        "matching",
+                        "hangman",
+                    }:
+                        await record_game_vocab_lapse(
+                            db,
+                            user_id=current_user.id,
+                            game_word_id=str(expected["id"]),
+                        )
+                    elif session.game_type == "grammar_quiz" and expected.get("topic"):
+                        await record_game_grammar_lapse(
+                            db,
+                            user_id=current_user.id,
+                            topic=expected["topic"],
+                        )
+            except Exception as lapse_exc:
+                logger.warning(
+                    "Best-effort lapse logging skipped for session %s item %s: %s",
+                    session.id,
+                    item_id,
+                    lapse_exc,
                 )
 
     item_multiplier = await ItemEffectsService(db).get_xp_multiplier(current_user.id)
@@ -2330,12 +4013,27 @@ async def complete_game_session(
         base_xp=score.final_base_xp,
         source_id=str(session.id),
         source_detail=session.game_type,
-        # Computed above from the server's own start/finish times, not from
-        # body.client_duration_seconds.
         duration_seconds=duration_seconds,
         commit=False,
         item_multiplier=item_multiplier,
     )
+
+    gems_earned = _compute_fair_game_gems(
+        game_type=session.game_type,
+        round_mode=round_mode,
+        correct_count=score.correct_count,
+        total_count=score.total_count,
+        accuracy=accuracy,
+    )
+    if gems_earned > 0 and is_real_async_db(db):
+        await WalletCRUD.add_gems(
+            db,
+            current_user.id,
+            gems_earned,
+            source="game_complete",
+            description=f"Completed {session.game_type} ({round_mode}, {accuracy}%)",
+            commit=False,
+        )
 
     session.score = score.correct_count
     session.correct_answers = score.correct_count
@@ -2349,25 +4047,49 @@ async def complete_game_session(
         "submitted_answers": effective_answers,
         "client_duration_seconds": body.client_duration_seconds,
         "hints_used": body.hints_used,
+        "round_completion_key": body.round_completion_key,
+        "encountered_words": encountered_words,
+        "review_words": review_words,
         "score_result": {
             "raw_xp": score.raw_xp,
             "penalties": score.penalties,
             "base_xp": score.final_base_xp,
+            "gems_awarded": gems_earned,
+            "accuracy": accuracy,
         },
     }
+    if caps.has_session_integrity_cols and is_real_async_db(db):
+        await db.execute(
+            update(GameSession)
+            .where(GameSession.id == session.id)
+            .values(
+                round_mode=round_mode,
+                round_completion_key=body.round_completion_key,
+                gems_awarded=gems_earned,
+            )
+        )
     try:
         await update_user_streak(db, current_user.id)
     except Exception as e:
         logger.error("Error updating streak on game completion: %s", e, exc_info=True)
-    await db.commit()
-    await invalidate_cache("leaderboard")
-
-    # CEFR proficiency tracking: one aggregate ExerciseResult per completed
-    # game session. Best-effort — must not fail a session the user already
-    # completed. The `completed_at`/`xp_awarded` guard above is this
-    # route's idempotency boundary, so this only runs once per session.
     try:
-        level_code = session.cefr_level or current_user.level
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Duplicate round completion key.",
+        ) from exc
+
+    await invalidate_cache("leaderboard")
+    if gems_earned > 0:
+        await delete_cached(build_cache_key("wallet", user_id=str(current_user.id)))
+
+    # CEFR proficiency tracking (capture scalar ID/level before any helper commit)
+    user_id = current_user.id
+    user_level = current_user.level
+    try:
+        level_code = session.cefr_level or user_level
         if level_code in {lvl.value for lvl in ProficiencyLevel}:
             total = score.total_count or 1
             await record_exercise_results_for_user(
@@ -2386,11 +4108,12 @@ async def complete_game_session(
             )
     except Exception as e:
         logger.warning("Proficiency update error: %s", e)
+        await db.rollback()
 
     try:
         unlocked_achievements = await check_achievements_for_user(
             db,
-            current_user.id,
+            user_id,
             "game_complete",
         )
         if unlocked_achievements:
@@ -2398,11 +4121,11 @@ async def complete_game_session(
             await delete_cached(
                 build_cache_key(
                     "achievements_me",
-                    user_id=str(current_user.id),
+                    user_id=str(user_id),
                 )
             )
             await delete_cached(
-                build_cache_key("wallet", user_id=str(current_user.id))
+                build_cache_key("wallet", user_id=str(user_id))
             )
     except Exception:
         logger.exception(
@@ -2420,11 +4143,16 @@ async def complete_game_session(
         penalties=score.penalties,
         base_xp=score.final_base_xp,
         xp_awarded=xp_result.xp_awarded,
+        gems_awarded=gems_earned,
+        accuracy=accuracy,
+        round_mode=round_mode,
         award_status=(
-            "awarded" if xp_result.xp_awarded > 0 else "no_reward"
+            "awarded" if (xp_result.xp_awarded > 0 or gems_earned > 0) else "no_reward"
         ),
         duration_seconds=duration_seconds,
         xp_result=xp_result.to_dict(),
+        encountered_words=encountered_words,
+        review_words=review_words,
     )
 
 
@@ -2456,3 +4184,110 @@ async def get_game_categories(
             for row in rows
         ]
     }
+
+
+# ============================================================================
+# Phase 4: Persistent Vocabulary Encounter History APIs
+# ============================================================================
+
+@router.get(
+    "/vocabulary-history",
+    response_model=VocabularyHistoryListResponse,
+)
+async def get_vocabulary_history(
+    category: Literal[
+        "all", "wrong", "unknown", "known", "needs_review", "recent"
+    ] = Query("all", description="History category filter"),
+    game_type: Optional[str] = Query(None, description="Filter by last game type"),
+    cefr_level: Optional[str] = Query(None, description="Filter by CEFR level (A1-C2)"),
+    topic: Optional[str] = Query(None, description="Filter by topic/category"),
+    search: Optional[str] = Query(None, max_length=100, description="Search word or translation"),
+    sort: Literal["recent", "most_missed", "alpha"] = Query(
+        "recent", description="Sort order"
+    ),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List current user's encountered game vocabulary with category counts."""
+    data = await list_vocabulary_history(
+        db,
+        user_id=current_user.id,
+        category=category,
+        game_type=game_type,
+        cefr_level=cefr_level,
+        topic=topic,
+        search=search,
+        sort=sort,
+        limit=limit,
+        offset=offset,
+    )
+    return VocabularyHistoryListResponse(**data)
+
+
+@router.get(
+    "/vocabulary-history/{entry_id}",
+    response_model=VocabularyHistoryItemResponse,
+)
+async def get_vocabulary_history_item(
+    entry_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Get a single encountered vocabulary entry owned by the current user."""
+    item = await get_vocabulary_history_detail(
+        db, user_id=current_user.id, entry_id=entry_id
+    )
+    if item is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vocabulary history entry not found.",
+        )
+    return VocabularyHistoryItemResponse(**item)
+
+
+@router.patch(
+    "/vocabulary-history/{entry_id}/state",
+    response_model=VocabularyHistoryItemResponse,
+)
+async def patch_vocabulary_history_state(
+    entry_id: str,
+    body: VocabularyHistoryStateUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Update user's Known/Unknown/Learning state without overwriting SM-2 schedules."""
+    updated = await update_vocabulary_history_state(
+        db,
+        user_id=current_user.id,
+        entry_id=entry_id,
+        knowledge_state=body.knowledge_state,
+    )
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vocabulary history entry not found.",
+        )
+    return VocabularyHistoryItemResponse(**updated)
+
+
+@router.post(
+    "/vocabulary-history/{entry_id}/add-to-review",
+    response_model=VocabularyHistoryAddToReviewResponse,
+)
+async def post_vocabulary_history_add_to_review(
+    entry_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Add encountered word to user's SM-2 review queue only if absent (non-destructive)."""
+    result = await add_vocabulary_history_to_review(
+        db, user_id=current_user.id, entry_id=entry_id
+    )
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Vocabulary history entry not found.",
+        )
+    return VocabularyHistoryAddToReviewResponse(**result)

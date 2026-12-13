@@ -156,7 +156,7 @@ class LexiChatDataSource {
     text = text.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
 
     if (text.isEmpty) {
-      return 'Squawk! I had a small glitch. Can you ask that again?';
+      return 'I had a small glitch. Could you ask that again?';
     }
 
     return text;
@@ -205,6 +205,7 @@ class LexiChatDataSource {
     String nativeLanguage = 'vi',
     String? storyContext,
     String? idempotencyKey,
+    String mode = 'smart_auto',
   }) async {
     final payload = {
       'user_id': userId,
@@ -216,6 +217,7 @@ class LexiChatDataSource {
       'learner_level': learnerLevel,
       'native_language': nativeLanguage,
       if (storyContext != null) 'story_context': storyContext,
+      'mode': mode,
     };
 
     final json = await apiClient.post(
@@ -260,6 +262,10 @@ class LexiChatDataSource {
       scores = Map<String, dynamic>.from(data['scores']);
     }
 
+    final meta = data['metadata'] is Map
+        ? Map<String, dynamic>.from(data['metadata'] as Map)
+        : const <String, dynamic>{};
+
     return LexiMessage(
       id:
           data['message_id'] ??
@@ -268,7 +274,7 @@ class LexiChatDataSource {
       content: _sanitizeAssistantContent(
         data['lexi_response'] ??
             data['response'] ??
-            'Squawk! Something went wrong.',
+            'Something went wrong. Please try again.',
       ),
       timestamp: DateTime.now(),
       audioBase64: data['audio_base64'],
@@ -278,6 +284,13 @@ class LexiChatDataSource {
       suggestedCourses: _parseSuggestedCourses(data['suggested_courses']),
       nativeHint: data['native_hint'],
       scores: scores,
+      mode: data['mode']?.toString() ?? meta['mode']?.toString(),
+      resolvedMode:
+          data['resolved_mode']?.toString() ??
+          meta['resolved_mode']?.toString(),
+      detectedIntent:
+          data['detected_intent']?.toString() ??
+          meta['detected_intent']?.toString(),
     );
   }
 
@@ -505,6 +518,7 @@ class LexiChatDataSource {
     String learnerLevel = 'B1',
     String nativeLanguage = 'vi',
     String? storyContext,
+    String mode = 'smart_auto',
   }) async* {
     final payload = {
       'user_id': userId,
@@ -516,6 +530,7 @@ class LexiChatDataSource {
       'learner_level': learnerLevel,
       'native_language': nativeLanguage,
       if (storyContext != null) 'story_context': storyContext,
+      'mode': mode,
     };
 
     final rawStream = apiClient.postStream('/lexi/stream', body: payload);
@@ -590,6 +605,9 @@ class LexiChatDataSource {
                 if (json['scores'] != null) {
                   scores = Map<String, dynamic>.from(json['scores'] as Map);
                 }
+                final meta = json['metadata'] != null
+                    ? Map<String, dynamic>.from(json['metadata'] as Map)
+                    : const <String, dynamic>{};
                 yield LexiStreamDone(
                   messageId: json['message_id'] as String? ?? '',
                   sessionId: json['session_id'] as String? ?? sessionId,
@@ -606,9 +624,15 @@ class LexiChatDataSource {
                   scores: scores,
                   audioBase64: json['audio_base64'] as String?,
                   storyContext: json['story_context'] as String?,
-                  metadata: json['metadata'] != null
-                      ? Map<String, dynamic>.from(json['metadata'] as Map)
-                      : const {},
+                  mode:
+                      json['mode']?.toString() ?? meta['mode']?.toString(),
+                  resolvedMode:
+                      json['resolved_mode']?.toString() ??
+                      meta['resolved_mode']?.toString(),
+                  detectedIntent:
+                      json['detected_intent']?.toString() ??
+                      meta['detected_intent']?.toString(),
+                  metadata: meta,
                 );
               } catch (e) {
                 logError(

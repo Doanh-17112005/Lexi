@@ -311,8 +311,13 @@ class _StatsPageScaffoldState extends State<_StatsPageScaffold> {
 
   @override
   Widget build(BuildContext context) {
+    final u = context.universe;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title.tr())),
+      backgroundColor: u.isChristmasWinter ? Colors.transparent : null,
+      appBar: AppBar(
+        backgroundColor: u.isChristmasWinter ? u.surface : null,
+        title: Text(widget.title.tr()),
+      ),
       body: Consumer2<ProfileProvider, ProgressProvider>(
         builder: (context, profileProvider, progressProvider, _) {
           final isLoading =
@@ -344,14 +349,19 @@ class _StatsPageScaffoldState extends State<_StatsPageScaffold> {
 
 Widget _singleCard(BuildContext context, {required List<Widget> children}) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
+  final u = context.universe;
   return Container(
     width: double.infinity,
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: isDark ? AppColors.surfaceDarkMuted : AppColors.surfaceLight,
+      color: u.isChristmasWinter
+          ? u.surface
+          : (isDark ? AppColors.surfaceDarkMuted : AppColors.surfaceLight),
       borderRadius: BorderRadius.circular(14),
       border: Border.all(
-        color: isDark ? AppColors.borderDarkSoft : AppColors.grey300,
+        color: u.isChristmasWinter
+            ? u.frostBorder
+            : (isDark ? AppColors.borderDarkSoft : AppColors.grey300),
       ),
     ),
     child: Column(

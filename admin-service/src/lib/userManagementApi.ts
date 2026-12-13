@@ -202,10 +202,31 @@ export async function permanentlyDeleteUser(userId: string): Promise<{ message: 
 }
 
 /**
- * Get role label from level number
+ * Normalize backend/legacy role tiers (0/1/2 and 0/50/100) + role_slug into 0/1/2.
  */
-export function getRoleLabel(role_level: number): string {
-  switch (role_level) {
+export function normalizeRoleTier(
+  role_level?: number | null,
+  role_slug?: string | null
+): number {
+  const slug = (role_slug ?? '').trim().toLowerCase();
+  const level = Number(role_level ?? 0);
+  if (slug === 'super_admin' || level >= 100 || level === 2) {
+    return 2;
+  }
+  if (slug === 'admin' || level >= 50 || level === 1) {
+    return 1;
+  }
+  if (slug === 'user' || level === 0) {
+    return 0;
+  }
+  return -1;
+}
+
+/**
+ * Get role label from level number / optional role slug
+ */
+export function getRoleLabel(role_level: number, role_slug?: string | null): string {
+  switch (normalizeRoleTier(role_level, role_slug)) {
     case 0:
       return 'User';
     case 1:
@@ -220,8 +241,8 @@ export function getRoleLabel(role_level: number): string {
 /**
  * Get role color for badges
  */
-export function getRoleColor(role_level: number): string {
-  switch (role_level) {
+export function getRoleColor(role_level: number, role_slug?: string | null): string {
+  switch (normalizeRoleTier(role_level, role_slug)) {
     case 0:
       return 'default';
     case 1:

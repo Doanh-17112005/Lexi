@@ -3,6 +3,7 @@ import 'package:lexilingo_app/core/widgets/app_back_button.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:provider/provider.dart';
 import 'package:lexilingo_app/core/theme/app_theme.dart';
+import 'package:lexilingo_app/core/widgets/seasonal/seasonal_widgets.dart';
 import 'package:lexilingo_app/core/widgets/widgets.dart';
 import '../providers/notification_provider.dart';
 import '../widgets/empty_notification_widget.dart';
@@ -32,7 +33,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final u = context.universe;
+    final isWinter = u.isChristmasWinter;
     return Scaffold(
+      backgroundColor: isWinter ? Colors.transparent : null,
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(72),
         child: SafeArea(
@@ -42,7 +46,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
               return Container(
                 height: 72,
                 padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
-                color: Theme.of(context).scaffoldBackgroundColor,
+                color: isWinter
+                    ? u.surface
+                    : Theme.of(context).scaffoldBackgroundColor,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -56,7 +62,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: AppColors.primary,
+                        color: isWinter ? u.teal : AppColors.primary,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(
@@ -180,6 +186,18 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 
   Widget _buildEmptyState(BuildContext context) {
+    if (context.universe.isChristmasWinter) {
+      return WinterEmptyState(
+        title: 'notifications.emptyTitle'.tr(),
+        description: 'notifications.emptyDescription'.tr(),
+        actionLabel: 'notifications.refresh'.tr(),
+        actionIcon: Icons.refresh_rounded,
+        onAction: () =>
+            context.read<NotificationProvider>().refreshNotifications(),
+        mascotExpression: OtterExpression.happy,
+        santaCostume: true,
+      );
+    }
     return EmptyNotificationWidget(
       title: 'notifications.emptyTitle'.tr(),
       description: 'notifications.emptyDescription'.tr(),

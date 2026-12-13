@@ -1,0 +1,71 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="ERD20" name="ERD_20_ThucThe">
+    <mxGraphModel dx="1300" dy="950" grid="1" gridSize="10" page="1" pageWidth="1300" pageHeight="950">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="e_0" value="&lt;b&gt;roles&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ slug: VARCHAR&lt;br/&gt;+ level: INT" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="220" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e_1" value="&lt;b&gt;users&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ email: VARCHAR&lt;br/&gt;+ role_id: UUID (FK)&lt;br/&gt;+ level: VARCHAR&lt;br/&gt;+ total_xp: INT&lt;br/&gt;+ rank: VARCHAR" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="280" y="40" width="220" height="138" as="geometry" />
+        </mxCell>
+        <mxCell id="e_2" value="&lt;b&gt;audit_logs&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ user_id: UUID (FK)&lt;br/&gt;+ action: VARCHAR&lt;br/&gt;+ resource_type: VARCHAR" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="560" y="40" width="220" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="e_3" value="&lt;b&gt;user_proficiency_profiles&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ user_id: UUID (FK)&lt;br/&gt;+ assessed_level: VARCHAR&lt;br/&gt;+ overall_score: FLOAT" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="40" y="220" width="220" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="e_4" value="&lt;b&gt;user_skill_scores&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ profile_id: UUID (FK)&lt;br/&gt;+ skill: ENUM&lt;br/&gt;+ score: FLOAT&lt;br/&gt;+ score_7d_ago: FLOAT" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="310" y="220" width="220" height="122" as="geometry" />
+        </mxCell>
+        <mxCell id="e_5" value="&lt;b&gt;user_wallets&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ user_id: UUID (FK)&lt;br/&gt;+ gems: INT" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="580" y="220" width="220" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e_6" value="&lt;b&gt;wallet_transactions&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ wallet_id: UUID (FK)&lt;br/&gt;+ amount: INT&lt;br/&gt;+ transaction_type: VARCHAR" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="820" y="220" width="220" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="e_7" value="&lt;b&gt;courses&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ title: VARCHAR&lt;br/&gt;+ level: VARCHAR&lt;br/&gt;+ is_published: BOOL" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="40" y="410" width="220" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="e_8" value="&lt;b&gt;units&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ course_id: UUID (FK)&lt;br/&gt;+ order_index: INT" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="280" y="410" width="220" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e_9" value="&lt;b&gt;lessons&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ unit_id: UUID (FK)&lt;br/&gt;+ prerequisites: UUID[]&lt;br/&gt;+ xp_reward: INT" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="520" y="410" width="220" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="e_10" value="&lt;b&gt;lesson_completions&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ user_id: UUID (FK)&lt;br/&gt;+ lesson_id: UUID (FK)&lt;br/&gt;+ best_score: INT" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="780" y="410" width="220" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="e_11" value="&lt;b&gt;vocabulary_items&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ word: VARCHAR&lt;br/&gt;+ difficulty_level: ENUM" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="40" y="580" width="220" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e_12" value="&lt;b&gt;user_vocabulary&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ user_id: UUID (FK)&lt;br/&gt;+ vocabulary_id: UUID (FK)&lt;br/&gt;+ fsrs_stability: FLOAT" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="290" y="580" width="220" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="e_13" value="&lt;b&gt;content_bank_items&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ slug: VARCHAR&lt;br/&gt;+ qa_status: VARCHAR&lt;br/&gt;+ publication_status: VARCHAR" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="560" y="580" width="220" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="e_14" value="&lt;b&gt;content_bank_audit_logs&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ content_item_id: UUID (FK)&lt;br/&gt;+ action: VARCHAR" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="830" y="580" width="220" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e_15" value="&lt;b&gt;game_sessions&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ user_id: UUID (FK)&lt;br/&gt;+ game_type: VARCHAR&lt;br/&gt;+ round_completion_key: VARCHAR" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="40" y="760" width="220" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="e_16" value="&lt;b&gt;mistake_notebook_entries&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ user_id: UUID (FK)&lt;br/&gt;+ question_hash: VARCHAR&lt;br/&gt;+ status: VARCHAR" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="310" y="760" width="220" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="e_17" value="&lt;b&gt;xp_transactions&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ user_id: UUID (FK)&lt;br/&gt;+ amount: INT&lt;br/&gt;+ source: VARCHAR" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="580" y="760" width="220" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="e_18" value="&lt;b&gt;streaks&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ user_id: UUID (FK)&lt;br/&gt;+ current_streak: INT&lt;br/&gt;+ freeze_count: INT" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="820" y="760" width="220" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="e_19" value="&lt;b&gt;daily_activities&lt;/b&gt;&lt;hr/&gt;+ id: UUID (PK)&lt;br/&gt;+ user_id: UUID (FK)&lt;br/&gt;+ activity_date: DATE&lt;br/&gt;+ xp_earned: INT" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=6;spacingRight=6;fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Arial;fontSize=11;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="760" width="220" height="106" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

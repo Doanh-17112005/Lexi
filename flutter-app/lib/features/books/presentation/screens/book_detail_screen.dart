@@ -58,22 +58,23 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final u = context.universe;
     final book = widget.book;
     final cefrColor = _cefrColor(book.cefrLevel);
 
     return Scaffold(
-      backgroundColor: isDark
-          ? AppColors.backgroundDark
-          : AppColors.backgroundLight,
+      backgroundColor: u.isChristmasWinter
+          ? Colors.transparent
+          : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight),
       body: CustomScrollView(
         slivers: [
           // Hero app bar with cover
           SliverAppBar(
             expandedHeight: 320,
             pinned: true,
-            backgroundColor: isDark
-                ? AppColors.backgroundDark
-                : AppColors.backgroundLight,
+            backgroundColor: u.isChristmasWinter
+                ? u.canvas
+                : (isDark ? AppColors.backgroundDark : AppColors.backgroundLight),
             leading: AppBackButton(
               icon: Icons.arrow_back_rounded,
               color: Theme.of(context).colorScheme.surface,
@@ -326,8 +327,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                 provider.currentProgress != null &&
                                         provider.currentProgress!.currentPage >
                                             0
-                                    ? 'Continue Reading'
-                                    : 'Start Reading',
+                                    ? 'Đọc tiếp'
+                                    : 'Bắt đầu đọc',
                               ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.primary,
@@ -425,10 +426,10 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
               ),
         label: Text(
           provider.isDownloading
-              ? 'Downloading...'
+              ? 'Đang tải...'
               : isDownloaded
-              ? 'Downloaded'
-              : 'Download for Offline',
+              ? 'Đã tải offline'
+              : 'Tải đọc offline',
         ),
         style: OutlinedButton.styleFrom(
           foregroundColor: isDownloaded
@@ -446,7 +447,25 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
       ),
     );
     if (isDownloaded) return button;
-    return PremiumGate(child: button);
+    return PremiumGate(
+      lockedChild: SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.lock_outline_rounded, size: 18),
+          label: const Text('Tải đọc offline (Premium)'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.primary,
+            side: BorderSide(color: AppColors.primary.withValues(alpha: 0.5)),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          onPressed: null,
+        ),
+      ),
+      child: button,
+    );
   }
 
   Widget _buildStatRow(bool isDark, Book book) {
